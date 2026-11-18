@@ -18,6 +18,7 @@ import {
   ChatBubbleLeftRightIcon,
   CurrencyDollarIcon,
   BuildingLibraryIcon,
+  BanknotesIcon,
   GlobeAltIcon,
 } from "@heroicons/react/24/outline";
 import { APP_NAME } from '@/constants/app';
@@ -32,26 +33,24 @@ interface MenuItem {
 
 const menuItems: MenuItem[] = [
   { icon: HomeIcon, label: "Tổng quan", page: "dashboard" },
-  // { icon: UserIcon, label: "Hồ sơ", page: "profile" },
   { icon: UsersIcon, label: "Người dùng", page: "users" },
-  { icon: ShoppingBagIcon, label: "Sản phẩm", page: "products" },
-  { icon: KeyIcon, label: "Tài khoản", page: "accounts" },
-  { icon: BuildingLibraryIcon, label: "Ngân hàng", page: "bank-accounts" },
-  { icon: ClipboardDocumentListIcon, label: "Đặt chỗ", page: "bookings" },
-  { icon: CreditCardIcon, label: "Thanh toán", page: "payments" },
-  { icon: GlobeAltIcon, label: "API Ngoài", page: "providers" },
   { icon: GiftIcon, label: "Danh mục", page: "categories" },
-  { icon: ChatBubbleLeftRightIcon, label: "Hỗ trợ", page: "support" },
-  { icon: QuestionMarkCircleIcon, label: "Câu hỏi thường gặp", page: "faq" },
-  { icon: DocumentTextIcon, label: "Bài viết", page: "posts" },
+  { icon: ShoppingBagIcon, label: "Sản phẩm", page: "products" },
+  { icon: KeyIcon, label: "Kho tài khoản", page: "accounts" },
+  { icon: ShoppingCartIcon, label: "Đơn tài khoản", page: "orders" },
+  { icon: ClipboardDocumentListIcon, label: "Đơn dịch vụ", page: "service-orders" },
   { icon: CurrencyDollarIcon, label: "Bảng giá dịch vụ", page: "service-pricing" },
-  { icon: ShoppingCartIcon, label: "Đơn dịch vụ", page: "service-orders" },
+  { icon: CreditCardIcon, label: "Giao dịch nạp", page: "payments" },
+  { icon: BanknotesIcon, label: "Duyệt thẻ cào", page: "card-deposits" },
+  { icon: BuildingLibraryIcon, label: "Ngân hàng", page: "bank-accounts" },
+  { icon: GlobeAltIcon, label: "API Ngoài", page: "providers" },
+  { icon: ChatBubbleLeftRightIcon, label: "Hỗ trợ", page: "support" },
+  { icon: DocumentTextIcon, label: "Bài viết", page: "posts" },
+  { icon: QuestionMarkCircleIcon, label: "Câu hỏi thường gặp", page: "faq" },
   { icon: ChartBarIcon, label: "Báo cáo", page: "reports" },
   { icon: ClipboardDocumentListIcon, label: "Nhật ký hoạt động", page: "audit-logs" },
   { icon: Cog6ToothIcon, label: "Cài đặt", page: "settings" },
-  { icon: ShoppingCartIcon, label: "Đơn hàng", page: "orders" },
   { icon: DocumentTextIcon, label: "Hướng dẫn vận hành", page: "docs" },
-  // { icon: KeyIcon, label: "Đổi mật khẩu", page: "change-password" },
 ];
 
 interface AdminSidebarProps {
@@ -96,7 +95,7 @@ export function AdminSidebar({ activePage, onNavigate, isOpen, onClose }: AdminS
       >
       {/* Logo */}
       <div className="p-6 border-b border-gray-200 dark:border-slate-700">
-        <div className="flex items-center gap-3 group cursor-pointer">
+        <div onClick={() => onNavigate("dashboard")} className="flex items-center gap-3 group cursor-pointer">
           <div className="relative">
             <div className="absolute inset-0 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl blur opacity-20 group-hover:opacity-40 transition-opacity"></div>
             <div className="relative w-12 h-12 bg-gray-50 dark:bg-slate-800/40 rounded-xl flex items-center justify-center shadow-md border border-gray-200/80 dark:border-slate-700/50 transform group-hover:scale-105 transition-transform">
@@ -164,7 +163,7 @@ export function AdminSidebar({ activePage, onNavigate, isOpen, onClose }: AdminS
             <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
             <span className="text-green-600 dark:text-green-400 font-medium">Hệ thống hoạt động</span>
           </div>
-          <p>© 2024 {APP_NAME} Admin</p>
+          <p>© 2026 {APP_NAME} Admin</p>
         </div>
       </div>
     </aside>

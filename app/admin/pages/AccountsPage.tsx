@@ -66,7 +66,7 @@ export function AccountsPage() {
 
   const fetchProducts = async () => {
     try {
-      const res = await fetch("/api/admin/products");
+      const res = await fetch("/api/admin/products?limit=1000");
       const data = await res.json();
       if (data.success) {
         setProducts(data.data || []);

@@ -149,17 +149,25 @@ export default function AdminProfilePage() {
     setIsEditing(false);
   };
 
-  const formatCurrency = (amount: number) => {
-    return amount.toLocaleString("vi-VN") + "đ";
+  const formatCurrency = (amount?: number) => {
+    return (Number(amount) || 0).toLocaleString("vi-VN") + "đ";
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleString("vi-VN");
+  const formatDate = (dateString?: string) => {
+    if (!dateString) return "Chưa cập nhật";
+    const d = new Date(dateString);
+    return Number.isNaN(d.getTime()) ? "Chưa cập nhật" : d.toLocaleString("vi-VN");
   };
 
   const handleNavigate = (page: string) => {
     setActivePage(page);
-    router.push(`/admin/${page}`);
+    if (page === "change-password") {
+      router.push("/admin/change-password");
+    } else if (page === "profile") {
+      router.push("/admin/profile");
+    } else {
+      router.push(`/admin?tab=${page}`);
+    }
   };
 
   if (!user || user.role !== 'admin') {
@@ -201,15 +209,15 @@ export default function AdminProfilePage() {
       {/* Main Content */}
         <div className="flex-1 flex flex-col overflow-hidden md:ml-64">
         {/* Navbar */}
-        <AdminNavbar title="Admin Profile" onOpenSidebar={() => setIsSidebarOpen(true)} />
+        <AdminNavbar title="Hồ sơ quản trị" onOpenSidebar={() => setIsSidebarOpen(true)} />
 
         {/* Page Content */}
         <div className="flex-1 overflow-auto">
-          <div className="flex-1 overflow-y-auto p-6">
+          <div className="flex-1 overflow-y-auto p-4 md:p-6">
             {/* Header */}
-            <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border-b border-gray-200/50 dark:border-slate-700/50">
-              <div className="max-w-7xl mx-auto px-4 py-8">
-                <div className="flex items-center gap-6">
+            <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border-b border-gray-200/50 dark:border-slate-700/50 rounded-2xl">
+              <div className="max-w-7xl mx-auto px-4 py-6 md:py-8">
+                <div className="flex flex-col md:flex-row md:items-center gap-6">
                   {/* Avatar */}
                   <div className="relative">
                     <div className="w-24 h-24 bg-gradient-to-br from-red-500 to-orange-600 rounded-2xl flex items-center justify-center shadow-lg">

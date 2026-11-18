@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Post from '@/lib/models/Post';
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 // GET /api/posts - Lấy danh sách bài viết
 export async function GET(request: NextRequest) {
   try {
@@ -16,12 +20,13 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const category = searchParams.get('category');
     const tag = searchParams.get('tag');
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '10');
-    const search = searchParams.get('search');
+    const rawPage = Number.parseInt(searchParams.get('page') || '1', 10);
+    const rawLimit = Number.parseInt(searchParams.get('limit') || '10', 10);
+    const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 10;
+    const search = searchParams.get('search')?.trim();
 
-    // Build query
-    const query: any = { isPublished: true };
+    const query: Record<string, unknown> = { isPublished: true };
 
     if (category) {
       query.category = category;
@@ -32,19 +37,23 @@ export async function GET(request: NextRequest) {
     }
 
     if (search) {
+      const safeRegex = escapeRegex(search);
       query.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { excerpt: { $regex: search, $options: 'i' } },
-        { content: { $regex: search, $options: 'i' } },
+        { title: { $regex: safeRegex, $options: 'i' } },
+        { excerpt: { $regex: safeRegex, $options: 'i' } },
+        { content: { $regex: safeRegex, $options: 'i' } },
       ];
     }
 
-    const total = await Post.countDocuments(query);
-    const posts = await Post.find(query)
-      .sort({ publishedAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .select('title excerpt author category tags slug image publishedAt createdAt');
+    const [total, posts] = await Promise.all([
+      Post.countDocuments(query),
+      Post.find(query)
+        .sort({ publishedAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .select('title excerpt author category tags slug image publishedAt createdAt')
+        .lean(),
+    ]);
 
     return NextResponse.json({
       success: true,

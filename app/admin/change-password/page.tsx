@@ -166,9 +166,9 @@ export default function AdminChangePasswordPage() {
         onClose={() => setIsSidebarOpen(false)}
         onNavigate={(page) => {
           setIsSidebarOpen(false);
-          if (page === 'dashboard') router.push('/admin');
-          else if (page === 'profile') router.push('/admin/profile');
-          else router.push(`/admin/${page}`);
+          if (page === 'profile') router.push('/admin/profile');
+          else if (page === 'change-password') router.push('/admin/change-password');
+          else router.push(`/admin?tab=${page}`);
         }}
       />
 

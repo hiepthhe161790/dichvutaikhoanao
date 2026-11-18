@@ -262,25 +262,25 @@ export default function AdminOrderDetailPage() {
               <div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Tên</p>
                 <p className="text-sm font-medium text-gray-900 dark:text-white">
-                  {order.userId.fullName || "N/A"}
+                  {order.userId?.fullName || order.userId?.username || "N/A"}
                 </p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Email</p>
                 <p className="text-sm font-medium text-gray-900 dark:text-white break-all">
-                  {order.userId.email}
+                  {order.userId?.email || "N/A"}
                 </p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Số điện thoại</p>
                 <p className="text-sm font-medium text-gray-900 dark:text-white">
-                  {order.userId.phone || "N/A"}
+                  {order.userId?.phone || "N/A"}
                 </p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Username</p>
                 <p className="text-sm font-medium text-gray-900 dark:text-white">
-                  {order.userId.username || "N/A"}
+                  {order.userId?.username || "N/A"}
                 </p>
               </div>
               <hr className="border-gray-200 dark:border-slate-700 my-3" />
@@ -288,36 +288,36 @@ export default function AdminOrderDetailPage() {
                 <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Trạng thái</p>
                 <span
                   className={`inline-block mt-1 px-2 py-1 rounded text-xs font-medium ${
-                    order.userId.status === "active"
+                    order.userId?.status === "active"
                       ? "bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400"
                       : "bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400"
                   }`}
                 >
-                  {order.userId.status === "active" ? "Hoạt động" : "Đã khóa"}
+                  {order.userId?.status === "active" ? "Hoạt động" : "Đã khóa"}
                 </span>
               </div>
               <div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Số dư ví</p>
                 <p className="text-sm font-semibold text-blue-600 dark:text-blue-400">
-                  {(order.userId.balance || 0).toLocaleString("vi-VN")} đ
+                  {(order.userId?.balance || 0).toLocaleString("vi-VN")} đ
                 </p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Tổng chi tiêu</p>
                 <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                  {(order.userId.totalSpent || 0).toLocaleString("vi-VN")} đ
+                  {(order.userId?.totalSpent || 0).toLocaleString("vi-VN")} đ
                 </p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Tổng đơn hàng</p>
                 <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                  {order.userId.totalPurchased || 0}
+                  {order.userId?.totalPurchased || 0}
                 </p>
               </div>
               <div>
                 <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Ngày tham gia</p>
                 <p className="text-sm font-medium text-gray-900 dark:text-white">
-                  {order.userId.createdAt
+                  {order.userId?.createdAt
                     ? new Date(order.userId.createdAt).toLocaleDateString("vi-VN")
                     : "N/A"}
                 </p>

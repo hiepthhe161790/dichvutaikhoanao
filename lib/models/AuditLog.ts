@@ -3,9 +3,9 @@ import mongoose, { Schema, Document } from 'mongoose';
 export interface IAuditLog extends Document {
   userId: mongoose.Types.ObjectId;
   email: string;
-  role: 'customer' | 'admin' | 'seller' | 'staff';
+  role: 'customer' | 'admin' | 'seller' | 'staff' | 'system';
   action: 'create' | 'update' | 'delete' | 'send_email' | 'other';
-  resource: 'service_order' | 'account' | 'product' | 'settings' | 'user';
+  resource: 'service_order' | 'account' | 'product' | 'settings' | 'user' | 'order' | 'transaction';
   resourceId?: string;
   description: string;
   ipAddress?: string;
@@ -27,7 +27,7 @@ const AuditLogSchema: Schema = new Schema(
     },
     role: { 
       type: String, 
-      enum: ['customer', 'admin', 'seller', 'staff'], 
+      enum: ['customer', 'admin', 'seller', 'staff', 'system'], 
       required: true,
       index: true
     },
@@ -39,7 +39,7 @@ const AuditLogSchema: Schema = new Schema(
     },
     resource: { 
       type: String, 
-      enum: ['service_order', 'account', 'product', 'settings', 'user'], 
+      enum: ['service_order', 'account', 'product', 'settings', 'user', 'order', 'transaction'], 
       required: true,
       index: true
     },

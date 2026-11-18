@@ -196,9 +196,9 @@ export function ProductsPage() {
     setShowModal(true);
   };
 
-  const getAvailableCategories = () => {
-    if (!formData.platform) return [];
-    return categories.filter((cat) => cat.platform === formData.platform);
+  const getCategoriesByPlatform = (platform?: string) => {
+    if (!platform) return [];
+    return categories.filter((cat) => cat.platform === platform);
   };
 
   if (loading && products.length === 0) {
@@ -267,13 +267,11 @@ export function ProductsPage() {
             disabled={!filterPlatform}
           >
             <option value="">Tất cả Category</option>
-            {getAvailableCategories()
-              .filter((cat) => cat.platform === filterPlatform)
-              .map((cat) => (
-                <option key={cat._id} value={cat._id}>
-                  {cat.name}
-                </option>
-              ))}
+            {getCategoriesByPlatform(filterPlatform).map((cat) => (
+              <option key={cat._id} value={cat._id}>
+                {cat.name}
+              </option>
+            ))}
           </select>
 
           <select
@@ -515,7 +513,7 @@ export function ProductsPage() {
                     required
                   >
                     <option value="">Chọn Category</option>
-                    {getAvailableCategories().map((cat) => (
+                    {getCategoriesByPlatform(formData.platform).map((cat) => (
                       <option key={cat._id} value={cat._id}>
                         {cat.name}
                       </option>

@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { APP_NAME } from '@/constants/app';
+import { Toaster } from "../components/ui/sonner";
 
 export const metadata: Metadata = {
-  title: `Admin Dashboard - ${APP_NAME}`,
-  description: "Bảng điều khiển quản trị hệ thống bán tài khoản ảo",
+  title: `Quản trị hệ thống - ${APP_NAME}`,
+  description: "Bảng điều khiển quản trị hệ thống bán tài khoản và dịch vụ trực tuyến",
 };
 
 export default function AdminLayout({
@@ -14,6 +15,7 @@ export default function AdminLayout({
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-slate-950">
       {children}
+      <Toaster />
     </div>
   );
 }

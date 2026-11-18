@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import SupportTicket from '@/lib/models/SupportTicket';
+import User from '@/lib/models/User';
 import mongoose from 'mongoose';
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 /**
  * GET /api/admin/support - Lấy danh sách tất cả support tickets (admin only)
@@ -41,28 +46,30 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     if (priority && priority !== 'all') query.priority = priority;
     if (assignedTo && assignedTo !== 'all') query.assignedTo = assignedTo;
 
-    if (search) {
-      // Import User model if not already imported (it's not imported at the top, I will use mongoose.model)
-      const User = mongoose.models.User || mongoose.model('User');
+    if (search && search.trim()) {
+      const trimmedSearch = search.trim();
+      const safeRegex = escapeRegex(trimmedSearch);
       const matchedUsers = await User.find({
         $or: [
-          { email: { $regex: search, $options: 'i' } },
-          { username: { $regex: search, $options: 'i' } },
-        ]
-      }).select('_id');
-      const userIds = matchedUsers.map(u => u._id);
+          { email: { $regex: safeRegex, $options: 'i' } },
+          { fullName: { $regex: safeRegex, $options: 'i' } },
+        ],
+      })
+        .select('_id')
+        .lean<Array<{ _id: mongoose.Types.ObjectId }>>();
+      const userIds = matchedUsers.map((u) => u._id);
 
       query.$or = [
-        { subject: { $regex: search, $options: 'i' } },
-        { category: { $regex: search, $options: 'i' } }
+        { subject: { $regex: safeRegex, $options: 'i' } },
+        { category: { $regex: safeRegex, $options: 'i' } },
       ];
 
       if (userIds.length > 0) {
         query.$or.push({ userId: { $in: userIds } });
       }
 
-      if (mongoose.Types.ObjectId.isValid(search) || search.length === 24) {
-        query.$or.push({ _id: new mongoose.Types.ObjectId(search) });
+      if (/^[a-fA-F0-9]{24}$/.test(trimmedSearch) && mongoose.Types.ObjectId.isValid(trimmedSearch)) {
+        query.$or.push({ _id: new mongoose.Types.ObjectId(trimmedSearch) });
       }
     }
 

@@ -7,9 +7,9 @@ import { toast } from "sonner";
 interface AuditLog {
   _id: string;
   email: string;
-  role: "customer" | "admin" | "seller" | "staff";
+  role: "customer" | "admin" | "seller" | "staff" | "system";
   action: "create" | "update" | "delete" | "send_email" | "other";
-  resource: "service_order" | "account" | "product" | "settings" | "user";
+  resource: "service_order" | "account" | "product" | "settings" | "user" | "order" | "transaction";
   resourceId?: string;
   description: string;
   ipAddress?: string;
@@ -73,6 +73,7 @@ export function AuditLogsPage() {
       admin: "bg-red-50 text-red-700 dark:bg-red-950/30 dark:text-red-400 border border-red-200 dark:border-red-900/50",
       staff: "bg-blue-50 text-blue-700 dark:bg-blue-950/30 dark:text-blue-400 border border-blue-200 dark:border-blue-900/50",
       seller: "bg-amber-50 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400 border border-amber-200 dark:border-amber-900/50",
+      system: "bg-purple-50 text-purple-700 dark:bg-purple-950/30 dark:text-purple-400 border border-purple-200 dark:border-purple-900/50",
       customer: "bg-slate-50 text-slate-700 dark:bg-slate-950/30 dark:text-slate-400 border border-slate-200 dark:border-slate-800"
     };
 
@@ -113,7 +114,9 @@ export function AuditLogsPage() {
       account: "Tài khoản bán",
       product: "Sản phẩm",
       settings: "Cài đặt",
-      user: "Người dùng"
+      user: "Người dùng",
+      order: "Đơn tài khoản",
+      transaction: "Giao dịch / Ví"
     };
     return labels[resource] || resource;
   };

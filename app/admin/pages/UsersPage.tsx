@@ -1,20 +1,18 @@
 "use client";
 
-import { useState } from "react";
-import { useEffect } from "react";
-import { users, User } from "../data/mockData";
-import { PencilIcon, TrashIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { useState, useEffect, useCallback } from "react";
+import { AdminUser } from "../types";
+import { PencilIcon, TrashIcon, PlusIcon, WalletIcon } from "@heroicons/react/24/outline";
 import { toast } from "sonner";
 
 interface UsersPageProps {
-  onOpenUserModal: (user?: User, onSuccess?: () => void) => void;
+  onOpenUserModal: (user?: AdminUser, onSuccess?: () => void) => void;
 }
 
 export function UsersPage({ onOpenUserModal }: UsersPageProps) {
-  const [userList, setUserList] = useState<User[]>([]);
+  const [userList, setUserList] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
-  
-  // Filters & Pagination State
+
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
@@ -23,8 +21,7 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
   const [totalUsers, setTotalUsers] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
 
-  // Fetch users from API
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
     try {
       setLoading(true);
       const params = new URLSearchParams({
@@ -41,82 +38,109 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
         setUserList(
           (data.data || []).map((u: any) => ({
             id: u._id,
-            name: u.fullName || u.username || "",
+            name: u.fullName || u.username || u.email?.split("@")[0] || "Người dùng",
             email: u.email,
             avatar: u.avatar,
-            phone: u.phone,
-            role: u.role,
-            status: u.status,
-            balance: u.balance,
-            bonusPercentage: u.bonusPercentage || 0,
-            createdAt: new Date(u.createdAt).toLocaleDateString("vi-VN"),
+            phone: u.phone || "",
+            role: u.role === "user" ? "customer" : u.role || "customer",
+            status: u.status === "banned" ? "blocked" : u.status || "active",
+            balance: Number(u.balance) || 0,
+            bonusPercentage: Number(u.bonusPercentage) || 0,
+            createdAt: u.createdAt
+              ? new Date(u.createdAt).toLocaleDateString("vi-VN")
+              : "N/A",
             updatedAt: u.updatedAt,
             lastLogin: u.lastLogin,
-            totalPurchased: u.totalPurchased,
-            totalSpent: u.totalSpent,
+            totalPurchased: u.totalPurchased || 0,
+            totalSpent: u.totalSpent || 0,
           }))
         );
         if (data.pagination) {
           setTotalUsers(data.pagination.total);
-          setTotalPages(data.pagination.totalPages);
+          setTotalPages(Math.max(1, data.pagination.totalPages));
         }
+      } else {
+        toast.error(data.error || "Không thể tải danh sách người dùng");
       }
-    } catch (error) {
+    } catch {
       toast.error("Lỗi khi tải danh sách người dùng");
     } finally {
       setLoading(false);
     }
-  };
+  }, [currentPage, limit, searchQuery, roleFilter, statusFilter]);
 
-  // Load users on mount and state changes
   useEffect(() => {
     const timer = setTimeout(() => {
       fetchUsers();
     }, 300);
     return () => clearTimeout(timer);
-  }, [currentPage, limit, searchQuery, roleFilter, statusFilter]);
+  }, [fetchUsers]);
 
-  const handleDelete = async (userId: string) => {
-    if (!window.confirm("Bạn có chắc chắn muốn xóa người dùng này?")) return;
+  const handleDelete = async (userId: string, userName: string) => {
+    if (!window.confirm(`Bạn có chắc chắn muốn xóa người dùng "${userName}"?`)) return;
     try {
       const res = await fetch(`/api/admin/user/${userId}`, { method: "DELETE" });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         toast.success("Đã xóa người dùng thành công");
         fetchUsers();
       } else {
         toast.error(data.error || "Lỗi khi xóa người dùng");
       }
-    } catch (error) {
+    } catch {
       toast.error("Lỗi khi xóa người dùng");
     }
-  } 
+  };
 
   const getRoleBadge = (role: string) => {
-    const badges = {
+    const badges: Record<string, string> = {
       admin: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400",
       staff: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
-      user: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
+      seller: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
+      customer: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
     };
-    return badges[role as keyof typeof badges] || badges.user;
+    return badges[role] || badges.customer;
+  };
+
+  const getRoleLabel = (role: string) => {
+    const labels: Record<string, string> = {
+      admin: "Admin",
+      staff: "Nhân viên",
+      seller: "Đại lý",
+      customer: "Khách hàng",
+    };
+    return labels[role] || role;
   };
 
   const getStatusBadge = (status: string) => {
-    return status === "active"
-      ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
-      : "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400";
+    if (status === "active") {
+      return "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400";
+    }
+    if (status === "pending") {
+      return "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400";
+    }
+    return "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400";
+  };
+
+  const getStatusLabel = (status: string) => {
+    if (status === "active") return "Hoạt động";
+    if (status === "pending") return "Chờ duyệt";
+    return "Đã khóa";
   };
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h3 className="text-gray-900 dark:text-white text-2xl font-bold">Quản lý người dùng</h3>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
+            Quản lý tài khoản khách hàng, phân quyền và điều chỉnh số dư ví
+          </p>
         </div>
         <button
           onClick={() => onOpenUserModal(undefined, fetchUsers)}
-          className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-lg hover:shadow-lg transition-all text-sm font-medium"
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-lg hover:shadow-lg transition-all text-sm font-medium"
         >
           <PlusIcon className="w-5 h-5" />
           Thêm người dùng
@@ -133,12 +157,12 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
                 setRoleFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg dark:bg-slate-800 text-gray-900 dark:text-white text-sm"
+              className="px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-white text-sm"
             >
-              <option value="">Tất cả Vai trò</option>
-              <option value="user">User</option>
-              <option value="staff">Staff</option>
-              <option value="admin">Admin</option>
+              <option value="">Tất cả vai trò</option>
+              <option value="customer">Khách hàng</option>
+              <option value="staff">Nhân viên</option>
+              <option value="admin">Quản trị viên</option>
             </select>
 
             <select
@@ -147,18 +171,19 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
                 setStatusFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg dark:bg-slate-800 text-gray-900 dark:text-white text-sm"
+              className="px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-white text-sm"
             >
-              <option value="">Tất cả Trạng thái</option>
-              <option value="active">Hoạt động</option>
-              <option value="banned">Bị cấm</option>
+              <option value="">Tất cả trạng thái</option>
+              <option value="active">Đang hoạt động</option>
+              <option value="blocked">Đã khóa</option>
+              <option value="pending">Chờ kích hoạt</option>
             </select>
           </div>
 
-          <div className="w-full lg:w-72">
+          <div className="w-full lg:w-80">
             <input
               type="text"
-              placeholder="Tìm email, tên, username..."
+              placeholder="Tìm email, họ tên, số điện thoại..."
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -183,7 +208,7 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
                   Người dùng
                 </th>
                 <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Email
+                  Liên hệ
                 </th>
                 <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
                   Vai trò
@@ -192,10 +217,10 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
                   Trạng thái
                 </th>
                 <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Khuyến mãi (%)
+                  Khuyến mãi
                 </th>
-                <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Số dư
+                <th className="px-6 py-4 text-right text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
+                  Số dư ví
                 </th>
                 <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
                   Ngày tạo
@@ -215,23 +240,36 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
                 >
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
-                      <img
-                        src={user.avatar}
-                        alt={user.name}
-                        className="w-10 h-10 rounded-full ring-2 ring-gray-200 dark:ring-slate-700"
-                      />
+                      {user.avatar ? (
+                        <img
+                          src={user.avatar}
+                          alt={user.name}
+                          className="w-10 h-10 rounded-full object-cover ring-2 ring-gray-200 dark:ring-slate-700 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-bold flex items-center justify-center shrink-0 text-sm">
+                          {user.name.charAt(0).toUpperCase()}
+                        </div>
+                      )}
                       <span className="text-gray-900 dark:text-white font-medium">{user.name}</span>
                     </div>
                   </td>
-                  <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{user.email}</td>
+                  <td className="px-6 py-4">
+                    <div className="flex flex-col">
+                      <span className="text-sm text-gray-800 dark:text-gray-200">{user.email}</span>
+                      {user.phone && (
+                        <span className="text-xs text-gray-500 dark:text-gray-400">{user.phone}</span>
+                      )}
+                    </div>
+                  </td>
                   <td className="px-6 py-4 text-center">
                     <span className={`px-3 py-1 rounded-full text-xs font-medium ${getRoleBadge(user.role)}`}>
-                      {user.role.toUpperCase()}
+                      {getRoleLabel(user.role)}
                     </span>
                   </td>
                   <td className="px-6 py-4 text-center">
                     <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusBadge(user.status)}`}>
-                      {user.status === "active" ? "Hoạt động" : "Bị cấm"}
+                      {getStatusLabel(user.status)}
                     </span>
                   </td>
                   <td className="px-6 py-4 text-center">
@@ -239,12 +277,21 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
                       +{user.bonusPercentage || 0}%
                     </span>
                   </td>
-                  <td className="px-6 py-4 text-center text-gray-900 dark:text-white font-medium">
-                    {user.balance.toLocaleString("vi-VN")} đ
+                  <td className="px-6 py-4 text-right text-gray-900 dark:text-white font-semibold whitespace-nowrap">
+                    {user.balance.toLocaleString("vi-VN")}đ
                   </td>
-                  <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{user.createdAt}</td>
+                  <td className="px-6 py-4 text-gray-700 dark:text-gray-300 text-sm whitespace-nowrap">
+                    {user.createdAt}
+                  </td>
                   <td className="px-6 py-4">
-                    <div className="flex items-center justify-center gap-2">
+                    <div className="flex items-center justify-center gap-1.5">
+                      <button
+                        onClick={() => onOpenUserModal(user, fetchUsers)}
+                        className="p-2 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 rounded-lg transition-colors"
+                        title="Cộng / Trừ số dư & Sửa thông tin"
+                      >
+                        <WalletIcon className="w-4 h-4" />
+                      </button>
                       <button
                         onClick={() => onOpenUserModal(user, fetchUsers)}
                         className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
@@ -253,9 +300,9 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
                         <PencilIcon className="w-4 h-4" />
                       </button>
                       <button
-                        onClick={() => handleDelete(user.id)}
+                        onClick={() => handleDelete(user.id, user.name)}
                         className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
-                        title="Xóa"
+                        title="Xóa người dùng"
                       >
                         <TrashIcon className="w-4 h-4" />
                       </button>
@@ -267,12 +314,12 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
           </table>
           {loading && (
             <div className="p-6 text-center text-gray-500 dark:text-gray-400">
-              Đang tải...
+              Đang tải danh sách người dùng...
             </div>
           )}
           {!loading && userList.length === 0 && (
-            <div className="p-6 text-center text-gray-500 dark:text-gray-400">
-              Không tìm thấy người dùng nào
+            <div className="p-8 text-center text-gray-500 dark:text-gray-400">
+              Không tìm thấy người dùng nào phù hợp
             </div>
           )}
         </div>

@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import { StatCard } from "../components/StatCard";
 import {
   ArrowDownTrayIcon,
-  ArrowUpTrayIcon,
+  GiftIcon,
   ClockIcon,
   CheckCircleIcon,
   EyeIcon,
@@ -13,7 +13,8 @@ import {
   BanknotesIcon,
   ExclamationTriangleIcon,
 } from "@heroicons/react/24/outline";
-import { Transaction } from "../data/mockData";
+import { AdminTransaction } from "../types";
+import { toast } from "sonner";
 
 interface APITransaction {
   id: string;
@@ -24,16 +25,16 @@ interface APITransaction {
   amount: number;
   bonus: number;
   totalAmount: number;
-  status: 'pending' | 'completed' | 'failed';
+  status: "pending" | "completed" | "failed";
   time: string;
   date: string;
   description: string;
   orderCode: string;
-  paymentMethod?: 'payos' | 'manual';
+  paymentMethod?: "payos" | "manual";
 }
 
 interface PaymentsPageProps {
-  onOpenTransactionModal?: (transaction: Transaction) => void;
+  onOpenTransactionModal?: (transaction: AdminTransaction, onSuccess?: () => void) => void;
 }
 
 interface PaymentsData {
@@ -58,112 +59,124 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const searchParams = useSearchParams();
-  const initialStatus = searchParams.get('status') || '';
-  const initialMethod = searchParams.get('method') || '';
+  const initialStatus = searchParams.get("status") || "";
+  const initialMethod = searchParams.get("method") || "";
 
   const [statusFilter, setStatusFilter] = useState<string>(initialStatus);
   const [methodFilter, setMethodFilter] = useState<string>(initialMethod);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [startDate, setStartDate] = useState<string>('');
-  const [endDate, setEndDate] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [startDate, setStartDate] = useState<string>("");
+  const [endDate, setEndDate] = useState<string>("");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(20);
 
-  const fetchPayments = async (selectedPage: number, selectedLimit: number, status?: string, search?: string) => {
-    try {
-      setLoading(true);
-      const query = new URLSearchParams();
-      query.append('page', selectedPage.toString());
-      query.append('limit', selectedLimit.toString());
-      if (status) {
-        query.append('status', status);
-      }
-      if (methodFilter) {
-        query.append('method', methodFilter);
-      }
-      if (startDate) {
-        query.append('startDate', startDate);
-      }
-      if (endDate) {
-        query.append('endDate', endDate);
-      }
-      if (search !== undefined) {
-        if (search) query.append('search', search);
-      } else if (searchQuery) {
-        query.append('search', searchQuery);
-      }
+  const fetchPayments = useCallback(
+    async (
+      selectedPage: number,
+      selectedLimit: number,
+      statusOverride?: string,
+      searchOverride?: string,
+      methodOverride?: string
+    ) => {
+      try {
+        setLoading(true);
+        setError(null);
+        const query = new URLSearchParams();
+        query.append("page", selectedPage.toString());
+        query.append("limit", selectedLimit.toString());
 
-      const response = await fetch(`/api/admin/payments?${query}`, {
-        credentials: 'include',
-      });
+        const effectiveStatus = statusOverride !== undefined ? statusOverride : statusFilter;
+        const effectiveMethod = methodOverride !== undefined ? methodOverride : methodFilter;
+        const effectiveSearch = searchOverride !== undefined ? searchOverride : searchQuery;
 
-      if (!response.ok) {
-        throw new Error('Failed to fetch payments data');
+        if (effectiveStatus) query.append("status", effectiveStatus);
+        if (effectiveMethod) query.append("method", effectiveMethod);
+        if (startDate) query.append("startDate", startDate);
+        if (endDate) query.append("endDate", endDate);
+        if (effectiveSearch) query.append("search", effectiveSearch);
+
+        const response = await fetch(`/api/admin/payments?${query}`, {
+          credentials: "include",
+        });
+
+        if (!response.ok) {
+          throw new Error("Không thể tải dữ liệu giao dịch");
+        }
+
+        const result = await response.json();
+        setPaymentsData(result.data);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Đã xảy ra lỗi không xác định");
+        console.error("Payments fetch error:", err);
+      } finally {
+        setLoading(false);
       }
-
-      const result = await response.json();
-      setPaymentsData(result.data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
-      console.error('Payments fetch error:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+    },
+    [statusFilter, methodFilter, searchQuery, startDate, endDate]
+  );
 
   useEffect(() => {
-    fetchPayments(1, limit, initialStatus || undefined);
+    setStatusFilter(initialStatus);
+    setMethodFilter(initialMethod);
   }, [initialStatus, initialMethod]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchPayments(page, limit, statusFilter, searchQuery, methodFilter);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [page, limit, statusFilter, methodFilter, searchQuery, startDate, endDate, fetchPayments]);
 
   const handleStatusChange = (newStatus: string) => {
     setStatusFilter(newStatus);
     setPage(1);
-    fetchPayments(1, limit, newStatus || undefined, searchQuery);
   };
 
   const handleMethodFilter = (method: string) => {
     setMethodFilter(method);
     setPage(1);
-    fetchPayments(1, limit, statusFilter || undefined, searchQuery);
   };
 
   const handlePageChange = (newPage: number) => {
     setPage(newPage);
-    fetchPayments(newPage, limit, statusFilter || undefined, searchQuery);
   };
 
-  // Debounced search and date filters
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setPage(1);
-      fetchPayments(1, limit, statusFilter || undefined, searchQuery);
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [searchQuery, startDate, endDate, limit]);
+  const handleStatusUpdate = async (transaction: APITransaction, newStatus: string) => {
+    if (newStatus === transaction.status) return;
 
-  const handleStatusUpdate = async (transactionId: string, newStatus: string) => {
+    const totalCredit = transaction.amount + (transaction.bonus || 0);
+    const confirmMsg =
+      newStatus === "completed"
+        ? `Xác nhận DUYỆT đơn #${transaction.orderCode} và cộng ${totalCredit.toLocaleString("vi-VN")}đ vào ví ${transaction.userName}?`
+        : transaction.status === "completed"
+        ? `Cảnh báo: Chuyển đơn #${transaction.orderCode} từ Đã duyệt sang ${newStatus === "failed" ? "Từ chối" : "Đang xử lý"} sẽ tự động hoàn trừ ${totalCredit.toLocaleString("vi-VN")}đ từ ví khách. Tiếp tục?`
+        : `Xác nhận chuyển trạng thái đơn #${transaction.orderCode} sang ${newStatus === "failed" ? "Từ chối" : "Đang xử lý"}?`;
+
+    if (!window.confirm(confirmMsg)) return;
+
     try {
-      const response = await fetch('/api/admin/payments', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
+      const response = await fetch("/api/admin/payments", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({
-          invoiceId: transactionId,
+          invoiceId: transaction.id,
           status: newStatus,
         }),
       });
 
-      if (!response.ok) {
-        throw new Error('Failed to update status');
+      const data = await response.json();
+      if (!response.ok || !data.success) {
+        toast.error(data.error || "Không thể cập nhật trạng thái giao dịch");
+        return;
       }
 
-      // Dispatch custom event to trigger navbar notification update
-      window.dispatchEvent(new Event('invoiceUpdated'));
-
-      // Refresh data
-      fetchPayments(page, limit, statusFilter || undefined);
+      toast.success("Đã cập nhật trạng thái giao dịch thành công");
+      window.dispatchEvent(new Event("invoiceUpdated"));
+      fetchPayments(page, limit, statusFilter, searchQuery, methodFilter);
     } catch (err) {
-      console.error('Update error:', err);
+      console.error("Update error:", err);
+      toast.error("Lỗi kết nối khi cập nhật giao dịch");
     }
   };
 
@@ -183,23 +196,14 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
   };
 
   const getMethodBadge = (method?: string) => {
-    if (method === 'manual') {
-      return 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400';
+    if (method === "manual") {
+      return "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400";
     }
-    return 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400';
+    return "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400";
   };
 
   const getMethodText = (method?: string) => {
-    return method === 'manual' ? 'Thủ công' : 'PayOS';
-  };
-
-  const getStatusText = (status: string) => {
-    const texts = {
-      pending: "Đang xử lý",
-      completed: "Đã duyệt",
-      failed: "Từ chối",
-    };
-    return texts[status as keyof typeof texts] || status;
+    return method === "manual" ? "Thủ công" : "PayOS";
   };
 
   if (loading && !paymentsData) {
@@ -217,7 +221,7 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
   if (error) {
     return (
       <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
-        <p className="text-red-600 dark:text-red-400">Error: {error}</p>
+        <p className="text-red-600 dark:text-red-400">Lỗi: {error}</p>
       </div>
     );
   }
@@ -232,31 +236,36 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
   const transactions = paymentsData?.transactions || [];
   const pagination = paymentsData?.pagination || { page: 1, pages: 1, total: 0 };
 
+  const formatMoneyCompact = (val: number) => {
+    if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
+    return `${val.toLocaleString("vi-VN")}đ`;
+  };
+
   return (
     <div className="space-y-6">
       {/* Statistics Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
         <StatCard
           icon={<ArrowDownTrayIcon className="w-7 h-7 text-blue-600" />}
-          title="Tổng nạp"
-          value={`${(stats.totalDeposit / 1000000).toFixed(1)}M`}
+          title="Tổng tiền nạp"
+          value={formatMoneyCompact(stats.totalDeposit)}
           subtitle="Đã được duyệt"
           color="text-blue-600"
           bgColor="bg-blue-50 dark:bg-blue-900/20"
         />
         <StatCard
-          icon={<ArrowUpTrayIcon className="w-7 h-7 text-orange-600" />}
-          title="Tổng rút"
-          value={`${(stats.totalWithdraw / 1000000).toFixed(1)}M`}
-          subtitle="Đã được duyệt"
-          color="text-orange-600"
-          bgColor="bg-orange-50 dark:bg-orange-900/20"
+          icon={<GiftIcon className="w-7 h-7 text-emerald-600" />}
+          title="Tổng khuyến mãi"
+          value={formatMoneyCompact(stats.totalBonus)}
+          subtitle="Bonus đã cộng ví"
+          color="text-emerald-600"
+          bgColor="bg-emerald-50 dark:bg-emerald-900/20"
         />
         <StatCard
           icon={<ClockIcon className="w-7 h-7 text-yellow-600" />}
-          title="Đang xử lý"
+          title="Đang chờ duyệt"
           value={stats.pendingCount.toString()}
-          subtitle="Giao dịch chờ duyệt"
+          subtitle="Giao dịch chờ xử lý"
           color="text-yellow-600"
           bgColor="bg-yellow-50 dark:bg-yellow-900/20"
         />
@@ -275,71 +284,78 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
         {/* Status filters */}
         <div className="flex flex-wrap gap-2">
           <button
-            onClick={() => handleStatusChange('')}
-            className={`px-4 py-2 rounded-lg transition-colors ${statusFilter === ''
-                ? 'bg-blue-600 text-white'
-                : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
-              }`}
+            onClick={() => handleStatusChange("")}
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              statusFilter === ""
+                ? "bg-blue-600 text-white"
+                : "bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700"
+            }`}
           >
             Tất cả ({pagination.total})
           </button>
           <button
-            onClick={() => handleStatusChange('pending')}
-            className={`px-4 py-2 rounded-lg transition-colors ${statusFilter === 'pending'
-                ? 'bg-yellow-600 text-white'
-                : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
-              }`}
+            onClick={() => handleStatusChange("pending")}
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              statusFilter === "pending"
+                ? "bg-yellow-600 text-white"
+                : "bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700"
+            }`}
           >
             Đang xử lý
           </button>
           <button
-            onClick={() => handleStatusChange('completed')}
-            className={`px-4 py-2 rounded-lg transition-colors ${statusFilter === 'completed'
-                ? 'bg-green-600 text-white'
-                : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
-              }`}
+            onClick={() => handleStatusChange("completed")}
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              statusFilter === "completed"
+                ? "bg-green-600 text-white"
+                : "bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700"
+            }`}
           >
             Đã duyệt
           </button>
           <button
-            onClick={() => handleStatusChange('failed')}
-            className={`px-4 py-2 rounded-lg transition-colors ${statusFilter === 'failed'
-                ? 'bg-red-600 text-white'
-                : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
-              }`}
+            onClick={() => handleStatusChange("failed")}
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              statusFilter === "failed"
+                ? "bg-red-600 text-white"
+                : "bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700"
+            }`}
           >
             Từ chối
           </button>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-4 items-center w-full lg:w-auto ml-auto">
+        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center w-full lg:w-auto ml-auto">
           {/* Method filters */}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => handleMethodFilter('')}
-              className={`px-3 py-2 rounded-lg transition-colors text-sm ${methodFilter === ''
-                  ? 'bg-gray-700 text-white'
-                  : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
-                }`}
+              onClick={() => handleMethodFilter("")}
+              className={`px-3 py-2 rounded-lg transition-colors text-sm ${
+                methodFilter === ""
+                  ? "bg-gray-700 text-white"
+                  : "bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700"
+              }`}
             >
-              Tất cả phương thức
+              Tất cả cổng
             </button>
             <button
-              onClick={() => handleMethodFilter('payos')}
-              className={`px-3 py-2 rounded-lg transition-colors text-sm inline-flex items-center gap-1.5 ${methodFilter === 'payos'
-                  ? 'bg-purple-600 text-white'
-                  : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
-                }`}
+              onClick={() => handleMethodFilter("payos")}
+              className={`px-3 py-2 rounded-lg transition-colors text-sm inline-flex items-center gap-1.5 ${
+                methodFilter === "payos"
+                  ? "bg-purple-600 text-white"
+                  : "bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700"
+              }`}
             >
               <BoltIcon className="w-4 h-4" />
               PayOS
             </button>
             <button
-              onClick={() => handleMethodFilter('manual')}
-              className={`px-3 py-2 rounded-lg transition-colors text-sm inline-flex items-center gap-1.5 ${methodFilter === 'manual'
-                  ? 'bg-orange-600 text-white'
-                  : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
-                }`}
+              onClick={() => handleMethodFilter("manual")}
+              className={`px-3 py-2 rounded-lg transition-colors text-sm inline-flex items-center gap-1.5 ${
+                methodFilter === "manual"
+                  ? "bg-orange-600 text-white"
+                  : "bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700"
+              }`}
             >
               <BanknotesIcon className="w-4 h-4" />
               Thủ công
@@ -353,14 +369,20 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
               <input
                 type="date"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  setPage(1);
+                }}
                 className="bg-transparent border-none focus:ring-0 text-sm text-gray-900 dark:text-white w-full sm:w-auto p-0"
               />
               <span>Đến:</span>
               <input
                 type="date"
                 value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
+                onChange={(e) => {
+                  setEndDate(e.target.value);
+                  setPage(1);
+                }}
                 className="bg-transparent border-none focus:ring-0 text-sm text-gray-900 dark:text-white w-full sm:w-auto p-0"
               />
             </div>
@@ -369,8 +391,11 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
                 type="text"
                 placeholder="Tìm mã GD, email, tên..."
                 value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full px-4 py-2 border border-gray-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-white placeholder-gray-500 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full px-4 py-2 border border-gray-300 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-white placeholder-gray-500 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all text-sm"
               />
             </div>
           </div>
@@ -380,10 +405,11 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
       {/* Transactions Table */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 overflow-hidden">
         <div className="p-6 border-b border-gray-200 dark:border-slate-700">
-          <h3 className="text-gray-900 dark:text-white">Danh sách giao dịch</h3>
+          <h3 className="text-lg font-bold text-gray-900 dark:text-white">Danh sách giao dịch nạp tiền</h3>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
             Tìm thấy <span className="font-semibold text-gray-900 dark:text-white">{pagination.total}</span> giao dịch
-            {pagination.total > 0 && ` • Hiển thị ${(pagination.page - 1) * limit + 1}-${Math.min(pagination.page * limit, pagination.total)} của ${pagination.total}`}
+            {pagination.total > 0 &&
+              ` • Hiển thị ${(pagination.page - 1) * limit + 1}-${Math.min(pagination.page * limit, pagination.total)} của ${pagination.total}`}
           </p>
         </div>
 
@@ -392,18 +418,18 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
             <thead className="bg-gray-50 dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
               <tr>
                 <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  ID Giao dịch
+                  Mã giao dịch
                 </th>
                 <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  User
+                  Khách hàng
                 </th>
                 <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
                   Phương thức
                 </th>
                 <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Loại giao dịch
+                  Loại
                 </th>
-                <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
+                <th className="px-6 py-4 text-right text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
                   Số tiền
                 </th>
                 <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
@@ -413,112 +439,150 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
                   Thời gian
                 </th>
                 <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Action
+                  Thao tác
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
-              {transactions.map((transaction: APITransaction, index: number) => (
-                <tr
-                  key={transaction.id}
-                  className={`hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors ${index % 2 === 0 ? "bg-white dark:bg-slate-900" : "bg-gray-50/50 dark:bg-slate-800/50"
-                    }`}
-                >
-                  <td className="px-6 py-4">
-                    <div className="flex flex-col">
-                      <span className="text-gray-900 dark:text-white font-mono font-bold text-base">
-                        #{transaction.orderCode}
-                      </span>
-                      <span className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-[200px] truncate" title={transaction.description}>
-                        {transaction.description}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex flex-col">
-                      <span className="text-gray-900 dark:text-white font-medium">{transaction.userName}</span>
-                      <span className="text-xs text-gray-500 dark:text-gray-400">{transaction.userEmail}</span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-center">
-                    <div className="flex flex-col items-center gap-1">
-                      <span className={`px-2.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1 ${getMethodBadge(transaction.paymentMethod)}`}>
-                        {transaction.paymentMethod === 'manual' ? (
-                          <BanknotesIcon className="w-3.5 h-3.5" />
-                        ) : (
-                          <BoltIcon className="w-3.5 h-3.5" />
-                        )}
-                        {getMethodText(transaction.paymentMethod)}
-                      </span>
-                      {transaction.paymentMethod === 'manual' && transaction.status === 'pending' && (
-                        <span className="px-2 py-0.5 bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400 rounded-full text-xs font-bold animate-pulse inline-flex items-center gap-1">
-                          <ExclamationTriangleIcon className="w-3.5 h-3.5" />
-                          Cần duyệt tay
-                        </span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-center">
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium ${getTypeBadge(transaction.type)}`}>
-                      {transaction.type === "deposit" ? "Nạp tiền" : "Rút tiền"}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-center">
-                    <div className="flex flex-col">
-                      <span className="text-gray-900 dark:text-white font-bold">
-                        {transaction.amount.toLocaleString("vi-VN")} đ
-                      </span>
-                      {transaction.bonus > 0 && (
-                        <span className="text-xs text-green-600">+{transaction.bonus.toLocaleString("vi-VN")} bonus</span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-center">
-                    <select
-                      value={transaction.status}
-                      onChange={(e) => handleStatusUpdate(transaction.id, e.target.value)}
-                      className={`px-3 py-1 rounded-full text-xs font-medium border-0 cursor-pointer ${getStatusBadge(transaction.status)}`}
-                    >
-                      <option value="pending">Đang xử lý</option>
-                      <option value="completed">Đã duyệt</option>
-                      <option value="failed">Từ chối</option>
-                    </select>
-                  </td>
-                  <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{transaction.time}</td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center justify-center">
-                      <button
-                        onClick={() => onOpenTransactionModal?.({
-                          id: transaction.id,
-                          transactionId: transaction.transactionId,
-                          userName: transaction.userName,
-                          type: transaction.type as "deposit" | "withdraw",
-                          amount: transaction.amount,
-                          status: transaction.status === 'completed' ? 'approved' : transaction.status === 'failed' ? 'rejected' : 'pending',
-                          time: transaction.time,
-                          note: transaction.bonus > 0 ? `Bonus: ${transaction.bonus.toLocaleString("vi-VN")} đ` : undefined,
-                        })}
-                        className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
-                        title="Xem chi tiết"
-                      >
-                        <EyeIcon className="w-4 h-4" />
-                      </button>
-                    </div>
+              {transactions.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="px-6 py-10 text-center text-gray-500 dark:text-gray-400">
+                    Không tìm thấy giao dịch nào phù hợp
                   </td>
                 </tr>
-              ))}
+              ) : (
+                transactions.map((transaction: APITransaction, index: number) => (
+                  <tr
+                    key={transaction.id}
+                    className={`hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors ${
+                      index % 2 === 0 ? "bg-white dark:bg-slate-900" : "bg-gray-50/50 dark:bg-slate-800/50"
+                    }`}
+                  >
+                    <td className="px-6 py-4">
+                      <div className="flex flex-col">
+                        <span className="text-gray-900 dark:text-white font-mono font-bold text-sm">
+                          #{transaction.orderCode}
+                        </span>
+                        <span
+                          className="text-xs text-gray-500 dark:text-gray-400 mt-1 max-w-[200px] truncate"
+                          title={transaction.description}
+                        >
+                          {transaction.description}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex flex-col">
+                        <span className="text-gray-900 dark:text-white font-medium text-sm">
+                          {transaction.userName}
+                        </span>
+                        <span className="text-xs text-gray-500 dark:text-gray-400">
+                          {transaction.userEmail}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 text-center">
+                      <div className="flex flex-col items-center gap-1">
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-xs font-medium inline-flex items-center gap-1 ${getMethodBadge(
+                            transaction.paymentMethod
+                          )}`}
+                        >
+                          {transaction.paymentMethod === "manual" ? (
+                            <BanknotesIcon className="w-3.5 h-3.5" />
+                          ) : (
+                            <BoltIcon className="w-3.5 h-3.5" />
+                          )}
+                          {getMethodText(transaction.paymentMethod)}
+                        </span>
+                        {transaction.paymentMethod === "manual" && transaction.status === "pending" && (
+                          <span className="px-2 py-0.5 bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400 rounded-full text-xs font-bold animate-pulse inline-flex items-center gap-1">
+                            <ExclamationTriangleIcon className="w-3.5 h-3.5" />
+                            Cần duyệt tay
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 text-center">
+                      <span className={`px-3 py-1 rounded-full text-xs font-medium ${getTypeBadge(transaction.type)}`}>
+                        {transaction.type === "deposit" ? "Nạp tiền" : "Khác"}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 text-right whitespace-nowrap">
+                      <div className="flex flex-col">
+                        <span className="text-gray-900 dark:text-white font-bold text-sm">
+                          {transaction.amount.toLocaleString("vi-VN")}đ
+                        </span>
+                        {transaction.bonus > 0 && (
+                          <span className="text-xs text-green-600 dark:text-green-400">
+                            +{transaction.bonus.toLocaleString("vi-VN")}đ bonus
+                          </span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 text-center">
+                      <select
+                        value={transaction.status}
+                        onChange={(e) => handleStatusUpdate(transaction, e.target.value)}
+                        className={`px-3 py-1 rounded-full text-xs font-medium border-0 cursor-pointer ${getStatusBadge(
+                          transaction.status
+                        )}`}
+                      >
+                        <option value="pending">Đang xử lý</option>
+                        <option value="completed">Đã duyệt</option>
+                        <option value="failed">Từ chối</option>
+                      </select>
+                    </td>
+                    <td className="px-6 py-4 text-gray-700 dark:text-gray-300 text-sm whitespace-nowrap">
+                      {transaction.time}
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex items-center justify-center">
+                        <button
+                          onClick={() =>
+                            onOpenTransactionModal?.(
+                              {
+                                id: transaction.id,
+                                transactionId: transaction.transactionId,
+                                orderCode: transaction.orderCode,
+                                userName: transaction.userName,
+                                userEmail: transaction.userEmail,
+                                type: transaction.type as "deposit" | "withdraw",
+                                amount: transaction.amount,
+                                bonus: transaction.bonus,
+                                status: transaction.status,
+                                paymentMethod: transaction.paymentMethod,
+                                time: transaction.time,
+                                description: transaction.description,
+                              },
+                              () => fetchPayments(page, limit, statusFilter, searchQuery, methodFilter)
+                            )
+                          }
+                          className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
+                          title="Xem chi tiết & Duyệt"
+                        >
+                          <EyeIcon className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
 
         {/* Pagination */}
         {pagination.pages > 0 && (
-          <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-white dark:bg-slate-900 rounded-xl shadow p-4 border border-gray-200 dark:border-slate-700 mt-4">
+          <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-white dark:bg-slate-900 p-4 border-t border-gray-200 dark:border-slate-700">
             <div className="flex items-center gap-2">
               <span className="text-sm text-gray-600 dark:text-gray-400">Hiển thị:</span>
               <select
                 value={limit}
-                onChange={(e) => setLimit(Number(e.target.value))}
+                onChange={(e) => {
+                  setLimit(Number(e.target.value));
+                  setPage(1);
+                }}
                 className="px-2 py-1 border border-gray-300 dark:border-slate-600 rounded bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value={10}>10</option>
@@ -536,31 +600,31 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
               <button
                 onClick={() => handlePageChange(1)}
                 disabled={pagination.page === 1}
-                className="p-1 border border-gray-300 dark:border-slate-600 rounded hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 text-gray-600 dark:text-gray-400"
+                className="p-1 px-2 border border-gray-300 dark:border-slate-600 rounded hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 text-gray-600 dark:text-gray-400"
               >
                 &laquo;
               </button>
               <button
                 onClick={() => handlePageChange(pagination.page - 1)}
                 disabled={pagination.page === 1}
-                className="p-1 border border-gray-300 dark:border-slate-600 rounded hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 text-gray-600 dark:text-gray-400"
+                className="p-1 px-2 border border-gray-300 dark:border-slate-600 rounded hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 text-gray-600 dark:text-gray-400"
               >
                 &lsaquo;
               </button>
-              <button className="px-3 py-1 bg-blue-600 text-white rounded font-medium">
+              <button className="px-3 py-1 bg-blue-600 text-white rounded font-medium text-sm">
                 {pagination.page}
               </button>
               <button
                 onClick={() => handlePageChange(pagination.page + 1)}
                 disabled={pagination.page === pagination.pages}
-                className="p-1 border border-gray-300 dark:border-slate-600 rounded hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 text-gray-600 dark:text-gray-400"
+                className="p-1 px-2 border border-gray-300 dark:border-slate-600 rounded hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 text-gray-600 dark:text-gray-400"
               >
                 &rsaquo;
               </button>
               <button
                 onClick={() => handlePageChange(pagination.pages)}
                 disabled={pagination.page === pagination.pages}
-                className="p-1 border border-gray-300 dark:border-slate-600 rounded hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 text-gray-600 dark:text-gray-400"
+                className="p-1 px-2 border border-gray-300 dark:border-slate-600 rounded hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 text-gray-600 dark:text-gray-400"
               >
                 &raquo;
               </button>
