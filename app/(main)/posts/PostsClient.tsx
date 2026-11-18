@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { CalendarIcon, UserIcon, TagIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -43,44 +43,41 @@ export default function PostsClient({
   const [currentPage, setCurrentPage] = useState(1);
   const [pagination, setPagination] = useState<Pagination | null>(initialPagination);
   const [categories] = useState<string[]>(initialCategories);
+  const isFirstRender = useRef(true);
 
-  // Trigger refetch when page or category changes
   useEffect(() => {
-    // Skip fetching on the very first mount since we already have initial server data
-    if (currentPage === 1 && selectedCategory === "") {
+    if (isFirstRender.current) {
+      isFirstRender.current = false;
       return;
     }
-    fetchPosts();
+    fetchPosts(currentPage, selectedCategory, searchQuery);
   }, [currentPage, selectedCategory]);
 
-  // Trigger refetch when search query gets cleared
-  useEffect(() => {
-    if (searchQuery === "") {
-      fetchPosts();
-    }
-  }, [searchQuery]);
-
-  const fetchPosts = async () => {
+  const fetchPosts = async (
+    pageParam: number = currentPage,
+    categoryParam: string = selectedCategory,
+    searchParam: string = searchQuery
+  ) => {
     try {
       setLoading(true);
       const params = new URLSearchParams({
-        page: currentPage.toString(),
+        page: pageParam.toString(),
         limit: "12",
       });
 
-      if (selectedCategory) {
-        params.append("category", selectedCategory);
+      if (categoryParam) {
+        params.append("category", categoryParam);
       }
 
-      if (searchQuery) {
-        params.append("search", searchQuery);
+      if (searchParam) {
+        params.append("search", searchParam);
       }
 
       const response = await fetch(`/api/posts?${params}`);
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || "Failed to fetch posts");
+        throw new Error(data.error || "Không thể tải bài viết");
       }
 
       setPosts(data.data);
@@ -98,7 +95,7 @@ export default function PostsClient({
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     setCurrentPage(1);
-    fetchPosts();
+    fetchPosts(1, selectedCategory, searchQuery);
   };
 
   const formatDate = (dateString: string) => {

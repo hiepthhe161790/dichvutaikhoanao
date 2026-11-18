@@ -55,8 +55,9 @@ export default function RegisterPage() {
   // Validation checks
   const isValidEmail = (email: string) =>
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-  const isValidPhone = (phone: string) => /^[0-9]{10,11}$/.test(phone);
-  const isValidPassword = (pwd: string) => pwd.length >= 8;
+  const isValidPhone = (phone: string) => /^(0|84)[1-9]\d{8,9}$/.test(phone.replace(/\D/g, ""));
+  const isValidPassword = (pwd: string) =>
+    pwd.length >= 8 && /[a-z]/.test(pwd) && /[A-Z]/.test(pwd) && /\d/.test(pwd);
   const passwordsMatch = formData.password === formData.confirmPassword;
 
   const passwordStrength = getPasswordStrength();
@@ -91,7 +92,7 @@ export default function RegisterPage() {
     }
 
     if (!isValidPassword(formData.password)) {
-      setError("Mật khẩu phải có ít nhất 8 ký tự");
+      setError("Mật khẩu phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường và chữ số");
       return;
     }
 
@@ -200,7 +201,7 @@ export default function RegisterPage() {
                       value={formData.email}
                       onChange={handleChange}
                       className="w-full px-4 py-3 border border-gray-300 dark:border-slate-600 rounded-lg dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition"
-                      placeholder="user@example.com"
+                      placeholder="email@gmail.com"
                       disabled={loading}
                     />
                     {formData.email && (

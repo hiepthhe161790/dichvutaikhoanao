@@ -9,7 +9,7 @@ export interface IUser extends Document {
   role: 'customer' | 'admin' | 'seller' | 'staff';
   status: 'active' | 'blocked' | 'pending';
   balance: number;
-  bonusPercentage: number; // Current bonus tier percentage
+  bonusPercentage: number;
   totalPurchased: number;
   totalSpent: number;
   apiKey?: string;
@@ -19,6 +19,7 @@ export interface IUser extends Document {
   lastLogin?: Date;
   resetPasswordCode?: string;
   resetPasswordExpires?: Date;
+  resetPasswordAttempts?: number;
 }
 
 const UserSchema: Schema = new Schema(
@@ -65,7 +66,7 @@ const UserSchema: Schema = new Schema(
       type: Number,
       default: 0,
       min: 0,
-      max: 100 // Allow admin to set up to 100% promotion
+      max: 100
     },
     totalPurchased: { 
       type: Number, 
@@ -79,15 +80,16 @@ const UserSchema: Schema = new Schema(
       type: String,
       unique: true,
       sparse: true,
-      select: false // Do not return API key in default queries for security
+      select: false
     },
     apiEnabled: {
       type: Boolean,
       default: true
     },
     lastLogin: { type: Date },
-    resetPasswordCode: { type: String },
-    resetPasswordExpires: { type: Date },
+    resetPasswordCode: { type: String, select: false },
+    resetPasswordExpires: { type: Date, select: false },
+    resetPasswordAttempts: { type: Number, default: 0, select: false },
   },
   { timestamps: true }
 );

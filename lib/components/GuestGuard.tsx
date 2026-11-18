@@ -18,6 +18,12 @@ export function GuestGuard({ children }: GuestGuardProps) {
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
+      const params = new URLSearchParams(window.location.search);
+      const redirectParam = params.get("redirect");
+      if (redirectParam && redirectParam.startsWith("/") && !redirectParam.startsWith("//")) {
+        router.replace(redirectParam);
+        return;
+      }
       if (user?.role === "admin") {
         router.replace("/admin");
       } else {

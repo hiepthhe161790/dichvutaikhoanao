@@ -103,6 +103,7 @@ export interface BuyResult {
   transId?: string;
   rawResponse?: unknown;
   error?: string;
+  isTimeoutOrNetworkError?: boolean;
 }
 
 export interface ExternalProduct {

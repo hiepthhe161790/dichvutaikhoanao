@@ -36,18 +36,14 @@ export const seoMetadata = {
 export const generateOrganizationSchema = (baseUrl: string) => ({
   '@context': 'https://schema.org',
   '@type': 'Organization',
-  name: 'Dịch Vụ Tài Khoản Ảo',
+  name: 'TAI-NGUYEN247',
   url: baseUrl,
   logo: `${baseUrl}/logo.png`,
-  description: 'Cung cấp tài khoản ảo chất lượng cao: Shopee, TikTok, Hotmail. Giá rẻ, uy tín, an toàn 100%.',
-  sameAs: [
-    'https://www.facebook.com/yourpage',
-    'https://www.instagram.com/yourpage',
-  ],
+  description: 'Cung cấp tài khoản số chất lượng cao: Shopee, TikTok, Gmail, Hotmail. Giao tự động 24/7.',
   contactPoint: {
     '@type': 'ContactPoint',
     contactType: 'Customer Service',
-    telephone: '+84-xxx-xxx-xxx',
+    email: 'support@tainguyen247.io.vn',
     availableLanguage: 'vi',
   },
 });
@@ -58,11 +54,11 @@ export const generateProductSchema = (product: any, baseUrl: string) => ({
   '@type': 'Product',
   name: product.name,
   description: product.description,
-  image: product.image || `${baseUrl}/default-product.jpg`,
+  image: product.image || `${baseUrl}/logo.png`,
   price: product.price,
   priceCurrency: 'VND',
   availability: 'https://schema.org/InStock',
-  url: `${baseUrl}/buy?productId=${product._id}`,
+  url: `${baseUrl}/`,
   aggregateRating: product.rating ? {
     '@type': 'AggregateRating',
     ratingValue: product.rating,
@@ -74,12 +70,11 @@ export const generateProductSchema = (product: any, baseUrl: string) => ({
 export const generateLocalBusinessSchema = (baseUrl: string) => ({
   '@context': 'https://schema.org',
   '@type': 'LocalBusiness',
-  name: 'Dịch Vụ Tài Khoản Ảo',
+  name: 'TAI-NGUYEN247',
   image: `${baseUrl}/logo.png`,
-  description: 'Cung cấp tài khoản ảo chất lượng cao cho Shopee, TikTok, Hotmail',
+  description: 'Cung cấp tài khoản số chất lượng cao cho Shopee, TikTok, Gmail, Hotmail',
   priceRange: '$$',
   url: baseUrl,
-  telephone: '+84-xxx-xxx-xxx',
   areaServed: 'VN',
   serviceType: 'Online Service',
   openingHoursSpecification: {

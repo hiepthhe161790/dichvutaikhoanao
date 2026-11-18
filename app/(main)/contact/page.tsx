@@ -1,20 +1,17 @@
 "use client";
 
-import { useState, useEffect } from 'react';
-import { PhoneIcon, MailIcon, MapPinIcon, ClockIcon, MessageCircleIcon, CheckCircleIcon, XCircleIcon } from 'lucide-react';
+import { useState } from 'react';
+import Link from 'next/link';
+import { PhoneIcon, MailIcon, ClockIcon, MessageCircleIcon, CheckCircleIcon, XCircleIcon, ShieldCheckIcon } from 'lucide-react';
 import apiClient from '@/lib/api-client';
 import { useSettingsContext } from '@/lib/context/SettingsContext';
-interface User {
-  id: string;
-  username: string;
-  email: string;
-}
+import { useAuthContext } from '@/lib/context/AuthContext';
+import { APP_NAME } from '@/constants/app';
 
 export default function ContactPage() {
   const { settings, loading: settingsLoading, error: settingsError } = useSettingsContext();
-  const [error, setError] = useState<string | null>(null);
-  const [user, setUser] = useState<User | null>(null);
-  const [userLoading, setUserLoading] = useState(true);
+  const { user, isLoading: userLoading } = useAuthContext();
+  const [error] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     subject: '',
     category: 'general' as 'general' | 'payment' | 'technical' | 'account' | 'other',
@@ -54,24 +51,7 @@ export default function ContactPage() {
     }
   };
 
-  useEffect(() => {
-    const fetchUser = async () => {
-      try {
-        const response = await apiClient.getCurrentUser();
-        if (response.success) {
-          setUser(response.data as User);
-        }
-      } catch (err) {
-        // User not logged in
-      } finally {
-        setUserLoading(false);
-      }
-    };
-
-    fetchUser();
-  }, []);
-
-  if (settingsLoading || userLoading) {
+  if (settingsLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-slate-900 dark:to-slate-800 flex items-center justify-center">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
@@ -83,16 +63,11 @@ export default function ContactPage() {
     return (
       <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-slate-900 dark:to-slate-800 flex items-center justify-center p-4">
         <div className="text-center max-w-md">
-          <div className="mb-6">
-            <div className="w-16 h-16 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center mx-auto">
-              <span className="text-red-600 text-2xl">⚠️</span>
-            </div>
-          </div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white mb-3">
-            Lỗi tải dữ liệu
+            Không thể tải dữ liệu liên hệ
           </h1>
           <p className="text-gray-600 dark:text-gray-400 mb-6">
-            {error}
+            {error || settingsError}
           </p>
           <button
             onClick={() => window.location.reload()}
@@ -136,7 +111,7 @@ export default function ContactPage() {
                   </div>
                   <div>
                     <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                      {settings?.platformName || 'Tên Platform'}
+                      {settings?.platformName || APP_NAME}
                     </h3>
                     <p className="text-gray-600 dark:text-gray-400">
                       Nền tảng dịch vụ tài khoản chất lượng cao
@@ -194,43 +169,31 @@ export default function ContactPage() {
             {/* Service Information */}
             <div className="bg-white dark:bg-slate-800 rounded-lg p-6 shadow-lg">
               <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4">
-                Thông tin dịch vụ
+                Thông tin giao dịch & hỗ trợ
               </h3>
               <div className="space-y-3 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-gray-600 dark:text-gray-400">Phí dịch vụ:</span>
-                  <span className="text-gray-900 dark:text-white font-medium">
-                    {settings?.serviceFee || 0}%
-                  </span>
-                </div>
-                <div className="flex justify-between">
                   <span className="text-gray-600 dark:text-gray-400">Nạp tối thiểu:</span>
                   <span className="text-gray-900 dark:text-white font-medium">
-                    {(settings?.minDeposit || 0).toLocaleString('vi-VN')} đ
+                    {(settings?.minDeposit || 10000).toLocaleString('vi-VN')} đ
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-600 dark:text-gray-400">Nạp tối đa:</span>
+                  <span className="text-gray-600 dark:text-gray-400">Nạp tối đa / giao dịch:</span>
                   <span className="text-gray-900 dark:text-white font-medium">
-                    {(settings?.maxDeposit || 0).toLocaleString('vi-VN')} đ
+                    {(settings?.maxDeposit || 50000000).toLocaleString('vi-VN')} đ
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-600 dark:text-gray-400">Rút tối thiểu:</span>
-                  <span className="text-gray-900 dark:text-white font-medium">
-                    {(settings?.minWithdraw || 0).toLocaleString('vi-VN')} đ
+                  <span className="text-gray-600 dark:text-gray-400">Thời gian bàn giao tài khoản:</span>
+                  <span className="text-green-600 dark:text-green-400 font-semibold">
+                    Tự động tức thì (24/7)
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-600 dark:text-gray-400">Rút tối đa:</span>
+                  <span className="text-gray-600 dark:text-gray-400">Thời hạn bảo hành đăng nhập:</span>
                   <span className="text-gray-900 dark:text-white font-medium">
-                    {(settings?.maxWithdraw || 0).toLocaleString('vi-VN')} đ
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-gray-600 dark:text-gray-400">Phí rút tiền:</span>
-                  <span className="text-gray-900 dark:text-white font-medium">
-                    {settings?.withdrawFee || 0}%
+                    24 giờ kể từ lúc mua
                   </span>
                 </div>
               </div>
@@ -251,21 +214,21 @@ export default function ContactPage() {
               <div className="text-center py-8">
                 <div className="mb-4">
                   <div className="w-16 h-16 bg-yellow-100 dark:bg-yellow-900/30 rounded-full flex items-center justify-center mx-auto">
-                    <span className="text-yellow-600 text-2xl">🔒</span>
+                    <ShieldCheckIcon className="w-8 h-8 text-yellow-600" />
                   </div>
                 </div>
                 <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">
                   Yêu cầu đăng nhập
                 </h3>
                 <p className="text-gray-600 dark:text-gray-400 mb-6">
-                  Bạn cần đăng nhập để gửi yêu cầu hỗ trợ.
+                  Bạn cần đăng nhập để gửi phiếu yêu cầu hỗ trợ trực tiếp trên hệ thống.
                 </p>
-                <a
-                  href="/auth/login"
+                <Link
+                  href="/auth/login?redirect=/contact"
                   className="inline-block px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition"
                 >
-                  Đăng nhập
-                </a>
+                  Đăng nhập ngay
+                </Link>
               </div>
             ) : (
               <>
@@ -393,19 +356,19 @@ export default function ContactPage() {
 
             <div className="bg-white dark:bg-slate-800 rounded-lg p-6 shadow-lg">
               <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-3">
-                Thời gian xử lý đơn hàng?
+                Thời gian bàn giao đơn hàng?
               </h3>
               <p className="text-gray-600 dark:text-gray-400 text-sm">
-                Đơn hàng thường được xử lý trong vòng 5-15 phút. Đối với đơn hàng lớn, thời gian có thể lâu hơn.
+                Đơn mua tài khoản số được hệ thống bàn giao tự động ngay lập tức sau khi thanh toán. Đơn dịch vụ tăng tương tác xử lý trong 1–24 giờ tùy máy chủ.
               </p>
             </div>
 
             <div className="bg-white dark:bg-slate-800 rounded-lg p-6 shadow-lg">
               <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-3">
-                Chính sách hoàn tiền?
+                Chính sách bảo hành & hoàn tiền?
               </h3>
               <p className="text-gray-600 dark:text-gray-400 text-sm">
-                Chúng tôi hỗ trợ hoàn tiền trong vòng 24 giờ nếu sản phẩm chưa được sử dụng. Phí hoàn tiền là {settings?.withdrawFee || 0}%.
+                Hỗ trợ bảo hành 1 đổi 1 hoặc hoàn tiền 100% vào số dư ví trong vòng 24 giờ đối với các tài khoản lỗi đăng nhập lần đầu.
               </p>
             </div>
 

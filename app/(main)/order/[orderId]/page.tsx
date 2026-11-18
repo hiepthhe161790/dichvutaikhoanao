@@ -5,6 +5,7 @@ import { ChevronLeftIcon, ClipboardIcon } from "@heroicons/react/24/outline";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
+import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
 
 interface ServiceOrderDetail {
   _id: string;
@@ -146,16 +147,18 @@ export default function ServiceOrderDetailPage() {
   }
 
   const totalQuantity = order.productLinks.reduce((sum, link) => sum + link.quantity, 0);
+  const currentStatus = statusConfig[order.status] || statusConfig.pending;
 
   return (
+    <ProtectedRoute>
     <div className="p-4 lg:p-6 space-y-6 max-w-7xl mx-auto">
       {/* Breadcrumb */}
       <Link
-        href="/order"
+        href="/order?view=list"
         className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
       >
         <ChevronLeftIcon className="w-4 h-4" />
-        Quay lại
+        Quay lại danh sách đơn
       </Link>
 
       {/* Header */}
@@ -169,8 +172,8 @@ export default function ServiceOrderDetailPage() {
               #{orderId.slice(-8).toUpperCase()}
             </p>
           </div>
-          <span className={`px-4 py-2 rounded-full text-sm font-semibold shadow-sm ${statusConfig[order.status].color}`}>
-            {statusConfig[order.status].label}
+          <span className={`px-4 py-2 rounded-full text-sm font-semibold shadow-sm ${currentStatus.color}`}>
+            {currentStatus.label}
           </span>
         </div>
       </div>
@@ -370,5 +373,6 @@ export default function ServiceOrderDetailPage() {
         </div>
       )}
     </div>
+    </ProtectedRoute>
   );
 }

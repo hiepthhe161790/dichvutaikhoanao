@@ -2,83 +2,61 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import CardDeposit from '@/lib/models/CardDeposit';
 import User from '@/lib/models/User';
+import Transaction from '@/lib/models/Transaction';
 import { getTokenFromCookies } from '@/lib/auth';
-import jwt from 'jsonwebtoken';
+import { verifyToken } from '@/lib/jwt';
+import { logAction } from '@/lib/utils/logger';
 import mongoose from 'mongoose';
 
-// Card type configurations with fees
-const CARD_CONFIGS = {
-  viettel: { fee: 0.3, name: 'Viettel' },
-  mobifone: { fee: 0.3, name: 'Mobifone' },
-  vinaphone: { fee: 0.3, name: 'Vinaphone' },
-  vietnamobile: { fee: 0.3, name: 'Vietnamobile' },
-  gmobile: { fee: 0.3, name: 'Gmobile' },
-  zing: { fee: 0.2, name: 'Zing' },
-  gate: { fee: 0.2, name: 'Gate' },
-  garena: { fee: 0.2, name: 'Garena' },
-  vcoin: { fee: 0.2, name: 'Vcoin' },
-};
-
-const CARD_DENOMINATIONS = [10000, 20000, 30000, 50000, 100000, 200000, 300000, 500000];
-
 /**
- * GET /api/card
- * Get user's card deposits with optional filters
- *
- * Query params:
- * - status: pending|completed|failed|processing (optional)
- * - page: Page number (default: 1)
- * - limit: Items per page (default: 10, max: 50)
+ * GET /api/admin/card
+ * Get all users' card deposits for Admin management
  */
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
 
-    const { searchParams } = new URL(req.url);
-    const status = searchParams.get('status');
-    const page = searchParams.get('page') || '1';
-    const limit = searchParams.get('limit') || '10';
-
-    // Get user from token
     const token = getTokenFromCookies(req);
     if (!token) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    let userId: string;
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
-      userId = decoded.userId;
-    } catch (error) {
-      return NextResponse.json(
-        { error: 'Invalid token' },
-        { status: 401 }
-      );
+    const decoded = verifyToken(token);
+    if (!decoded || decoded.role !== 'admin') {
+      return NextResponse.json({ error: 'Forbidden - Admin access required' }, { status: 403 });
     }
 
-    // Build query
-    const query: any = { userId: new mongoose.Types.ObjectId(userId) };
-    if (status) {
+    const { searchParams } = new URL(req.url);
+    const status = searchParams.get('status');
+    const cardType = searchParams.get('cardType');
+    const userIdParam = searchParams.get('userId');
+    const page = searchParams.get('page') || '1';
+    const limit = searchParams.get('limit') || '20';
+
+    const query: Record<string, unknown> = {};
+    if (status && status !== 'all') {
       query.status = status;
     }
+    if (cardType && cardType !== 'all') {
+      query.cardType = cardType;
+    }
+    if (userIdParam && mongoose.Types.ObjectId.isValid(userIdParam)) {
+      query.userId = new mongoose.Types.ObjectId(userIdParam);
+    }
 
-    // Pagination
-    const pageNum = Math.max(1, parseInt(page));
-    const limitNum = Math.min(50, Math.max(1, parseInt(limit)));
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
     const skip = (pageNum - 1) * limitNum;
 
-    // Get card deposits
-    const cardDeposits = await CardDeposit.find(query)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limitNum)
-      .lean();
-
-    // Get total count
-    const total = await CardDeposit.countDocuments(query);
+    const [cardDeposits, total] = await Promise.all([
+      CardDeposit.find(query)
+        .populate('userId', 'email username fullName balance')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limitNum)
+        .lean(),
+      CardDeposit.countDocuments(query),
+    ]);
 
     return NextResponse.json({
       success: true,
@@ -87,213 +65,142 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         page: pageNum,
         limit: limitNum,
         total,
-        pages: Math.ceil(total / limitNum)
-      }
-    });
-  } catch (error) {
-    console.error('Get card deposits error:', error);
-    return NextResponse.json(
-      { error: (error as Error).message },
-      { status: 500 }
-    );
-  }
-}
-
-/**
- * POST /api/card
- * Create a new card deposit
- *
- * Body:
- * {
- *   cardType: string,
- *   serial: string,
- *   pin: string,
- *   amount: number
- * }
- */
-export async function POST(req: NextRequest): Promise<NextResponse> {
-  try {
-    await connectDB();
-
-    // Get user from token
-    const token = getTokenFromCookies(req);
-    if (!token) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    let userId: string;
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
-      userId = decoded.userId;
-    } catch (error) {
-      return NextResponse.json(
-        { error: 'Invalid token' },
-        { status: 401 }
-      );
-    }
-
-    const body = await req.json();
-    const { cardType, serial, pin, amount } = body;
-
-    // Validate required fields
-    if (!cardType || !serial || !pin || !amount) {
-      return NextResponse.json(
-        { error: 'Missing required fields' },
-        { status: 400 }
-      );
-    }
-
-    // Validate card type
-    if (!CARD_CONFIGS[cardType as keyof typeof CARD_CONFIGS]) {
-      return NextResponse.json(
-        { error: 'Invalid card type' },
-        { status: 400 }
-      );
-    }
-
-    // Validate denomination
-    if (!CARD_DENOMINATIONS.includes(amount)) {
-      return NextResponse.json(
-        { error: 'Invalid card denomination' },
-        { status: 400 }
-      );
-    }
-
-    // Check if card already exists (by serial)
-    const existing = await CardDeposit.findOne({ serial: serial.trim() });
-    if (existing) {
-      return NextResponse.json(
-        {
-          error: 'Card with this serial number already exists',
-          data: existing
-        },
-        { status: 400 }
-      );
-    }
-
-    // Calculate actual amount after fee
-    const config = CARD_CONFIGS[cardType as keyof typeof CARD_CONFIGS];
-    const fee = amount * config.fee;
-    const actualAmount = amount - fee;
-
-    // Create card deposit
-    const cardDeposit = new CardDeposit({
-      userId: new mongoose.Types.ObjectId(userId),
-      cardType,
-      serial: serial.trim(),
-      pin: pin.trim(),
-      amount,
-      actualAmount: Math.floor(actualAmount),
-      status: 'pending'
-    });
-
-    const saved = await cardDeposit.save();
-
-    return NextResponse.json(
-      {
-        success: true,
-        message: 'Card deposit created successfully',
-        data: saved
+        pages: Math.ceil(total / limitNum),
       },
-      { status: 201 }
-    );
+    });
   } catch (error) {
-    console.error('Create card deposit error:', error);
+    console.error('Get admin card deposits error:', error);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: 'Failed to fetch card deposits' },
       { status: 500 }
     );
   }
 }
 
 /**
- * PATCH /api/card
- * Update card deposit status (admin only)
- *
- * Body:
- * {
- *   id: string,
- *   status: 'pending'|'completed'|'failed'|'processing',
- *   reason?: string
- * }
+ * PATCH /api/admin/card
+ * Update card deposit status atomically (admin only)
  */
 export async function PATCH(req: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
 
-    // Verify admin token
     const token = getTokenFromCookies(req);
     if (!token) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    try {
-      jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    } catch (error) {
-      return NextResponse.json(
-        { error: 'Invalid token' },
-        { status: 401 }
-      );
+    const decoded = verifyToken(token);
+    if (!decoded || decoded.role !== 'admin') {
+      return NextResponse.json({ error: 'Forbidden - Admin access required' }, { status: 403 });
     }
 
     const body = await req.json();
     const { id, status, reason } = body;
 
-    if (!id || !status) {
+    if (!id || !status || !mongoose.Types.ObjectId.isValid(id)) {
       return NextResponse.json(
-        { error: 'id and status are required' },
+        { error: 'Valid id and status are required' },
         { status: 400 }
       );
     }
 
     const validStatuses = ['pending', 'completed', 'failed', 'processing'];
     if (!validStatuses.includes(status)) {
+      return NextResponse.json({ error: 'Invalid status' }, { status: 400 });
+    }
+
+    const existingCard = await CardDeposit.findById(id).lean<any>();
+    if (!existingCard) {
+      return NextResponse.json({ error: 'Card deposit not found' }, { status: 404 });
+    }
+
+    if (existingCard.status === status) {
+      return NextResponse.json({
+        success: true,
+        message: 'Card deposit status unchanged',
+        data: existingCard,
+      });
+    }
+
+    // Prevent modifying a card deposit that has already been completed or failed
+    if (existingCard.status === 'completed' || existingCard.status === 'failed') {
       return NextResponse.json(
-        { error: 'Invalid status' },
-        { status: 400 }
+        { error: `Thẻ cào này đã ở trạng thái kết thúc (${existingCard.status}), không thể duyệt lại.` },
+        { status: 409 }
       );
     }
 
-    // Update card deposit
-    const updated = await CardDeposit.findByIdAndUpdate(
-      id,
+    // Atomic transition from pending/processing -> target status
+    const updated = await CardDeposit.findOneAndUpdate(
       {
-        status,
-        processedAt: status === 'completed' || status === 'failed' ? new Date() : undefined,
-        reason: reason || undefined
+        _id: id,
+        status: { $in: ['pending', 'processing'] },
+      },
+      {
+        $set: {
+          status,
+          ...(status === 'completed' || status === 'failed' ? { processedAt: new Date() } : {}),
+          ...(reason ? { reason: String(reason).trim() } : {}),
+        },
       },
       { new: true }
     ).populate('userId', 'email username balance');
 
     if (!updated) {
       return NextResponse.json(
-        { error: 'Card deposit not found' },
-        { status: 404 }
+        { error: 'Thẻ cào đã được xử lý bởi một tiến trình khác' },
+        { status: 409 }
       );
     }
 
-    // If completed, add balance to user
     if (status === 'completed' && updated.userId) {
-      await User.findByIdAndUpdate(updated.userId, {
-        $inc: { balance: updated.actualAmount }
-      });
+      const targetUserId = (updated.userId as any)._id || updated.userId;
+      const updatedUser = await User.findByIdAndUpdate(
+        targetUserId,
+        { $inc: { balance: updated.actualAmount } },
+        { new: true }
+      );
+
+      if (updatedUser) {
+        const balanceAfter = updatedUser.balance;
+        const balanceBefore = balanceAfter - updated.actualAmount;
+
+        await Transaction.create({
+          userId: updatedUser._id,
+          type: 'deposit',
+          amount: updated.actualAmount,
+          status: 'completed',
+          method: 'card',
+          description: `Nạp thẻ cào ${updated.cardType.toUpperCase()} mệnh giá ${updated.amount.toLocaleString('vi-VN')}đ (Seri: ${updated.serial})`,
+          balanceBefore,
+          balanceAfter,
+        });
+      }
     }
+
+    await logAction({
+      action: `admin_card_update_${status}`,
+      actor: decoded.userId,
+      actorRole: 'admin',
+      target: 'transaction',
+      targetId: id,
+      changes: [
+        { field: 'status', oldValue: existingCard.status, newValue: status },
+        { field: 'actualAmount', oldValue: 0, newValue: updated.actualAmount },
+      ],
+      status: 'success',
+    });
 
     return NextResponse.json({
       success: true,
       message: 'Card deposit updated successfully',
-      data: updated
+      data: updated,
     });
   } catch (error) {
     console.error('Update card deposit error:', error);
     return NextResponse.json(
-      { error: (error as Error).message },
+      { error: 'Failed to update card deposit' },
       { status: 500 }
     );
   }

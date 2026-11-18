@@ -1,8 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Post from '@/lib/models/Post';
 import { getTokenFromCookies } from '@/lib/auth';
-import jwt from 'jsonwebtoken';
+import { verifyToken } from '@/lib/jwt';
+
+function verifyAdminRequest(request: NextRequest) {
+  const token = getTokenFromCookies(request);
+  if (!token) {
+    return NextResponse.json(
+      { success: false, error: 'Unauthorized' },
+      { status: 401 }
+    );
+  }
+
+  const decoded = verifyToken(token);
+  if (!decoded) {
+    return NextResponse.json(
+      { success: false, error: 'Invalid token' },
+      { status: 401 }
+    );
+  }
+
+  if (decoded.role !== 'admin') {
+    return NextResponse.json(
+      { success: false, error: 'Forbidden - Admin access required' },
+      { status: 403 }
+    );
+  }
+
+  return null;
+}
 
 // PUT /api/admin/posts/[id] - Cập nhật post
 export async function PUT(
@@ -10,7 +38,17 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authError = verifyAdminRequest(request);
+    if (authError) return authError;
+
     const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid Post ID' },
+        { status: 400 }
+      );
+    }
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -19,38 +57,27 @@ export async function PUT(
       );
     }
 
-    // Verify admin token
-    const token = getTokenFromCookies(request);
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    try {
-      jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    } catch (error) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
-      );
-    }
-
     const body = await request.json();
     const { title, content, excerpt, author, category, tags, slug, image, isPublished } = body;
 
-    // Validate input
-    if (!title || !content || !excerpt) {
+    if (
+      typeof title !== 'string' || !title.trim() ||
+      typeof content !== 'string' || !content.trim() ||
+      typeof excerpt !== 'string' || !excerpt.trim()
+    ) {
       return NextResponse.json(
         { success: false, error: 'Title, content, and excerpt are required' },
         { status: 400 }
       );
     }
 
-    // Check if slug exists (excluding current post)
-    if (slug) {
-      const existingPost = await Post.findOne({ slug, _id: { $ne: id } });
+    const normalizedSlug =
+      typeof slug === 'string' && slug.trim()
+        ? slug.trim()
+        : title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+    if (normalizedSlug) {
+      const existingPost = await Post.findOne({ slug: normalizedSlug, _id: { $ne: id } }).lean();
       if (existingPost) {
         return NextResponse.json(
           { success: false, error: 'Slug already exists' },
@@ -65,12 +92,12 @@ export async function PUT(
         title: title.trim(),
         content: content.trim(),
         excerpt: excerpt.trim(),
-        author: author || 'Admin',
-        category: category || 'general',
-        tags: tags || [],
-        slug: slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''),
-        image: image || undefined,
-        isPublished,
+        author: typeof author === 'string' && author.trim() ? author.trim() : 'Admin',
+        category: typeof category === 'string' && category.trim() ? category.trim() : 'general',
+        tags: Array.isArray(tags) ? tags.filter((t): t is string => typeof t === 'string') : [],
+        slug: normalizedSlug,
+        image: typeof image === 'string' && image.trim() ? image.trim() : undefined,
+        ...(typeof isPublished === 'boolean' ? { isPublished } : {}),
       },
       { new: true }
     );
@@ -102,7 +129,17 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authError = verifyAdminRequest(request);
+    if (authError) return authError;
+
     const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid Post ID' },
+        { status: 400 }
+      );
+    }
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -111,29 +148,55 @@ export async function PATCH(
       );
     }
 
-    // Verify admin token
-    const token = getTokenFromCookies(request);
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    try {
-      jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    } catch (error) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
-      );
-    }
-
     const body = await request.json();
+    const updateData: Record<string, unknown> = {};
+
+    if (typeof body.title === 'string' && body.title.trim()) {
+      updateData.title = body.title.trim();
+    }
+    if (typeof body.content === 'string' && body.content.trim()) {
+      updateData.content = body.content.trim();
+    }
+    if (typeof body.excerpt === 'string' && body.excerpt.trim()) {
+      updateData.excerpt = body.excerpt.trim();
+    }
+    if (typeof body.author === 'string' && body.author.trim()) {
+      updateData.author = body.author.trim();
+    }
+    if (typeof body.category === 'string' && body.category.trim()) {
+      updateData.category = body.category.trim();
+    }
+    if (Array.isArray(body.tags)) {
+      updateData.tags = body.tags.filter((t: unknown): t is string => typeof t === 'string');
+    }
+    if (typeof body.slug === 'string' && body.slug.trim()) {
+      const normalizedSlug = body.slug.trim();
+      const existingPost = await Post.findOne({ slug: normalizedSlug, _id: { $ne: id } }).lean();
+      if (existingPost) {
+        return NextResponse.json(
+          { success: false, error: 'Slug already exists' },
+          { status: 400 }
+        );
+      }
+      updateData.slug = normalizedSlug;
+    }
+    if (typeof body.image === 'string') {
+      updateData.image = body.image.trim() || undefined;
+    }
+    if (typeof body.isPublished === 'boolean') {
+      updateData.isPublished = body.isPublished;
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'No valid fields provided for update' },
+        { status: 400 }
+      );
+    }
 
     const updatedPost = await Post.findByIdAndUpdate(
       id,
-      body,
+      { $set: updateData },
       { new: true }
     );
 
@@ -164,30 +227,22 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authError = verifyAdminRequest(request);
+    if (authError) return authError;
+
     const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid Post ID' },
+        { status: 400 }
+      );
+    }
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
         { success: false, error: 'Database not available' },
         { status: 503 }
-      );
-    }
-
-    // Verify admin token
-    const token = getTokenFromCookies(request);
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    try {
-      jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    } catch (error) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
       );
     }
 

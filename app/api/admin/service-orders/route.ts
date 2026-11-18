@@ -2,15 +2,20 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import ServiceOrder from '@/lib/models/ServiceOrder';
 import User from '@/lib/models/User';
+import Transaction from '@/lib/models/Transaction';
 import { getTokenFromCookies } from '@/lib/auth';
-import jwt from 'jsonwebtoken';
+import { verifyToken } from '@/lib/jwt';
 import mongoose from 'mongoose';
 import ServicePricing from '@/lib/models/ServicePricing';
 import { resend } from '@/lib/resend';
 import { ROLE_POLICIES, Role } from '@/lib/config/permissions';
 import { logAdminAction } from '@/lib/admin-logger';
 
-// GET /api/admin/service-orders - Lấy tất cả đơn dịch vụ (Admin)
+function escapeRegex(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// GET /api/admin/service-orders - Lấy tất cả đơn dịch vụ (Admin / Staff)
 export async function GET(request: NextRequest) {
   try {
     const conn = await connectDB();
@@ -21,7 +26,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Check admin
     const token = getTokenFromCookies(request);
     if (!token) {
       return NextResponse.json(
@@ -30,17 +34,15 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    let isAuthorized = false;
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
-      isAuthorized = decoded.role === 'admin' || decoded.role === 'staff';
-    } catch (error) {
+    const decoded = verifyToken(token);
+    if (!decoded) {
       return NextResponse.json(
         { success: false, error: 'Invalid token' },
         { status: 401 }
       );
     }
 
+    const isAuthorized = decoded.role === 'admin' || decoded.role === 'staff';
     if (!isAuthorized) {
       return NextResponse.json(
         { success: false, error: 'Admin or Staff access required' },
@@ -53,41 +55,43 @@ export async function GET(request: NextRequest) {
     const platform = searchParams.get('platform');
     const serviceClass = searchParams.get('serviceClass'); // 'order' hoặc 'buff'
     const userId = searchParams.get('userId');
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '20');
-    const search = searchParams.get('search');
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '20', 10) || 20));
+    const search = searchParams.get('search')?.trim();
 
-    // Build query
-    const query: any = {};
+    const query: Record<string, any> = {};
     if (status && status !== 'all') query.status = status;
     if (platform && platform !== 'all') query.platform = platform;
-    if (userId) query.userId = new mongoose.Types.ObjectId(userId);
+    if (userId && mongoose.Types.ObjectId.isValid(userId)) {
+      query.userId = new mongoose.Types.ObjectId(userId);
+    }
 
-    // Lọc theo loại dịch vụ (Đặt đơn hộ hay Buff tương tác)
     if (serviceClass === 'order') {
       query.serviceType = { $regex: 'order|buff', $options: 'i' };
     } else if (serviceClass === 'buff') {
       query.serviceType = { $not: { $regex: 'order|buff', $options: 'i' } };
     }
-    
+
     if (search) {
-      // Find matching users first
+      const safeSearch = escapeRegex(search);
       const matchedUsers = await User.find({
         $or: [
-          { email: { $regex: search, $options: 'i' } },
-          { username: { $regex: search, $options: 'i' } },
-          { fullName: { $regex: search, $options: 'i' } }
-        ]
-      }).select('_id');
-      const userIds = matchedUsers.map(u => u._id);
+          { email: { $regex: safeSearch, $options: 'i' } },
+          { username: { $regex: safeSearch, $options: 'i' } },
+          { fullName: { $regex: safeSearch, $options: 'i' } },
+        ],
+      })
+        .select('_id')
+        .lean();
+      const userIds = matchedUsers.map((u) => u._id);
 
       query.$or = [
-        { serviceType: { $regex: search, $options: 'i' } },
-        { serverName: { $regex: search, $options: 'i' } },
-        { link: { $regex: search, $options: 'i' } } // optional search in link
+        { serviceType: { $regex: safeSearch, $options: 'i' } },
+        { serverName: { $regex: safeSearch, $options: 'i' } },
+        { 'productLinks.url': { $regex: safeSearch, $options: 'i' } },
       ];
 
-      if (mongoose.Types.ObjectId.isValid(search) || search.length === 24) {
+      if (mongoose.Types.ObjectId.isValid(search)) {
         query.$or.push({ _id: new mongoose.Types.ObjectId(search) });
       }
 
@@ -96,38 +100,38 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const total = await ServiceOrder.countDocuments(query);
-    const orders = await ServiceOrder.find(query)
-      .populate('userId', 'email username fullName')
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit);
-
-    // Calculate statistics
-    const stats = await ServiceOrder.aggregate([
-      {
-        $group: {
-          _id: '$status',
-          count: { $sum: 1 },
-          totalRevenue: { $sum: '$totalPrice' }
-        }
-      }
+    const [total, orders, stats] = await Promise.all([
+      ServiceOrder.countDocuments(query),
+      ServiceOrder.find(query)
+        .populate('userId', 'email username fullName phone balance')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      ServiceOrder.aggregate([
+        {
+          $group: {
+            _id: '$status',
+            count: { $sum: 1 },
+            totalRevenue: { $sum: '$totalPrice' },
+          },
+        },
+      ]),
     ]);
 
     return NextResponse.json({
       success: true,
       data: orders,
+      stats,
       pagination: {
         total,
         page,
         limit,
-        totalPages: Math.ceil(total / limit)
+        totalPages: Math.ceil(total / limit),
       },
-      stats
     });
-
   } catch (error) {
-    console.error('Get service orders error:', error);
+    console.error('Get admin service orders error:', error);
     return NextResponse.json(
       { success: false, error: 'Failed to fetch service orders' },
       { status: 500 }
@@ -135,7 +139,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// PUT /api/admin/service-orders - Cập nhật trạng thái đơn (Admin)
+// PUT /api/admin/service-orders - Cập nhật đơn hàng nguyên tử (Admin / Staff)
 export async function PUT(request: NextRequest) {
   try {
     const conn = await connectDB();
@@ -146,7 +150,6 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    // Check admin
     const token = getTokenFromCookies(request);
     if (!token) {
       return NextResponse.json(
@@ -155,19 +158,16 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    let isAuthorized = false;
-    let role: Role = 'customer';
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
-      role = decoded.role as Role;
-      isAuthorized = role === 'admin' || role === 'staff';
-    } catch (error) {
+    const decoded = verifyToken(token);
+    if (!decoded) {
       return NextResponse.json(
         { success: false, error: 'Invalid token' },
         { status: 401 }
       );
     }
 
+    const role = decoded.role as Role;
+    const isAuthorized = role === 'admin' || role === 'staff';
     if (!isAuthorized) {
       return NextResponse.json(
         { success: false, error: 'Admin or Staff access required' },
@@ -178,9 +178,23 @@ export async function PUT(request: NextRequest) {
     const body = await request.json();
     const { orderId, status, failureReason, refundAmount, sendEmail, customMessage } = body;
 
-    // Financial lock using centralized policies
+    if (!orderId || !status || !mongoose.Types.ObjectId.isValid(orderId)) {
+      return NextResponse.json(
+        { success: false, error: 'Valid Order ID and status are required' },
+        { status: 400 }
+      );
+    }
+
+    const validStatuses = ['pending', 'processing', 'completed', 'failed', 'cancelled', 'refunded'];
+    if (!validStatuses.includes(status)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid status' },
+        { status: 400 }
+      );
+    }
+
     const policy = ROLE_POLICIES[role];
-    if (status === 'refunded' || (refundAmount && refundAmount > 0)) {
+    if (status === 'refunded' || (refundAmount !== undefined && Number(refundAmount) > 0)) {
       if (!policy?.actions?.refundServiceOrder) {
         return NextResponse.json(
           { success: false, error: 'Tài khoản của bạn không có quyền thực hiện hoàn tiền đơn hàng.' },
@@ -189,80 +203,126 @@ export async function PUT(request: NextRequest) {
       }
     }
 
-    if (!orderId || !status) {
-      return NextResponse.json(
-        { success: false, error: 'Order ID and status are required' },
-        { status: 400 }
-      );
-    }
-
-    const order = await ServiceOrder.findById(orderId);
-    if (!order) {
+    const existingOrder = await ServiceOrder.findById(orderId).lean<any>();
+    if (!existingOrder) {
       return NextResponse.json(
         { success: false, error: 'Order not found' },
         { status: 404 }
       );
     }
 
-    // Update order status
-    order.status = status;
-    
-    if (status === 'processing' && !order.processStartedAt) {
-      order.processStartedAt = new Date();
+    // Prevent changing status of an already-refunded order (blocks Double/Infinite Refund loops)
+    if (existingOrder.status === 'refunded') {
+      return NextResponse.json(
+        { success: false, error: 'Đơn hàng này đã được hoàn tiền trước đó, không thể cập nhật hay hoàn tiền lại.' },
+        { status: 409 }
+      );
     }
 
-    if (status === 'completed' && !order.processCompletedAt) {
-      order.processCompletedAt = new Date();
-    }
+    let numericRefund = 0;
+    if (status === 'refunded') {
+      numericRefund =
+        refundAmount !== undefined && refundAmount !== null
+          ? Number(refundAmount)
+          : existingOrder.totalPrice;
 
-    if (status === 'failed' && failureReason) {
-      order.failureReason = failureReason;
-    }
-
-    if (status === 'refunded' && refundAmount) {
-      order.refundAmount = refundAmount;
-      // Refund to user wallet
-      const user = await User.findById(order.userId);
-      if (user) {
-        user.balance += refundAmount;
-        await user.save();
+      if (
+        !Number.isSafeInteger(numericRefund) ||
+        numericRefund <= 0 ||
+        numericRefund > existingOrder.totalPrice
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Số tiền hoàn phải là số nguyên dương và không vượt quá tổng giá trị đơn hàng (${existingOrder.totalPrice.toLocaleString('vi-VN')}đ)`,
+          },
+          { status: 400 }
+        );
       }
     }
 
-    await order.save();
+    const updateFields: Record<string, any> = { status };
+    if (status === 'processing' && !existingOrder.processStartedAt) {
+      updateFields.processStartedAt = new Date();
+    }
+    if (status === 'completed' && !existingOrder.processCompletedAt) {
+      updateFields.processCompletedAt = new Date();
+    }
+    if (status === 'failed' && failureReason) {
+      updateFields.failureReason = String(failureReason).trim();
+    }
+    if (status === 'refunded') {
+      updateFields.refundAmount = numericRefund;
+    }
 
-    // Send email notification if checkbox was checked
+    // Atomic state transition ensuring the order was NOT concurrently refunded
+    const order = await ServiceOrder.findOneAndUpdate(
+      { _id: orderId, status: { $ne: 'refunded' } },
+      { $set: updateFields },
+      { new: true }
+    );
+
+    if (!order) {
+      return NextResponse.json(
+        { success: false, error: 'Đơn hàng đã được hoàn tiền bởi một tiến trình khác.' },
+        { status: 409 }
+      );
+    }
+
+    if (status === 'refunded' && numericRefund > 0) {
+      const updatedUser = await User.findByIdAndUpdate(
+        order.userId,
+        { $inc: { balance: numericRefund, totalSpent: -numericRefund } },
+        { new: true }
+      );
+
+      if (updatedUser) {
+        const balanceAfter = updatedUser.balance;
+        const balanceBefore = balanceAfter - numericRefund;
+
+        await Transaction.create({
+          userId: updatedUser._id,
+          type: 'refund',
+          amount: numericRefund,
+          status: 'completed',
+          method: 'wallet',
+          description: `Hoàn tiền đơn dịch vụ #${order._id.toString().slice(-6).toUpperCase()}`,
+          relatedOrderId: order._id,
+          balanceBefore,
+          balanceAfter,
+        });
+      }
+    }
+
     if (sendEmail && resend) {
-      const user = await User.findById(order.userId);
+      const user = await User.findById(order.userId).lean<any>();
       if (user && user.email) {
-        const pricing = await ServicePricing.findOne({ serviceType: order.serviceType });
+        const pricing = await ServicePricing.findOne({ serviceType: order.serviceType }).lean<any>();
         const serviceName = pricing?.serviceName || order.serviceType;
-        
+
         sendStatusEmail(
           user.email,
           order._id.toString(),
           status,
           serviceName,
-          refundAmount || undefined,
+          status === 'refunded' ? numericRefund : undefined,
           customMessage
         );
       }
     }
 
-    // Ghi nhận audit log
     await logAdminAction(request, {
       action: 'update',
       resource: 'service_order',
       resourceId: order._id.toString(),
-      description: `Đã cập nhật trạng thái đơn hàng dịch vụ #${order._id.toString().slice(-6).toUpperCase()} sang [${status}]${status === 'failed' ? ` (Lý do: ${failureReason || 'Không ghi rõ'})` : ''}${status === 'refunded' ? ` (Hoàn tiền: ${refundAmount?.toLocaleString('vi-VN')}đ)` : ''}.`
+      description: `Đã cập nhật trạng thái đơn hàng dịch vụ #${order._id.toString().slice(-6).toUpperCase()} sang [${status}]${status === 'failed' ? ` (Lý do: ${failureReason || 'Không ghi rõ'})` : ''}${status === 'refunded' ? ` (Hoàn tiền: ${numericRefund.toLocaleString('vi-VN')}đ)` : ''}.`,
     });
 
     return NextResponse.json({
       success: true,
       data: order,
-      message: 'Order updated successfully'
+      message: 'Order updated successfully',
     });
-
   } catch (error) {
     console.error('Update service order error:', error);
     return NextResponse.json(
@@ -283,7 +343,6 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    // Check admin
     const token = getTokenFromCookies(request);
     if (!token) {
       return NextResponse.json(
@@ -292,17 +351,15 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
-    let role: Role = 'customer';
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
-      role = decoded.role as Role;
-    } catch (error) {
+    const decoded = verifyToken(token);
+    if (!decoded) {
       return NextResponse.json(
         { success: false, error: 'Invalid token' },
         { status: 401 }
       );
     }
 
+    const role = decoded.role as Role;
     const policy = ROLE_POLICIES[role];
     if (!policy?.actions?.deleteServiceOrder) {
       return NextResponse.json(
@@ -314,28 +371,26 @@ export async function DELETE(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const orderId = searchParams.get('id');
 
-    if (!orderId) {
+    if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
       return NextResponse.json(
-        { success: false, error: 'Order ID is required' },
+        { success: false, error: 'Valid Order ID is required' },
         { status: 400 }
       );
     }
 
     await ServiceOrder.findByIdAndDelete(orderId);
 
-    // Ghi nhận audit log
     await logAdminAction(request, {
       action: 'delete',
       resource: 'service_order',
       resourceId: orderId,
-      description: `Đã xóa đơn hàng dịch vụ #${orderId.slice(-6).toUpperCase()}.`
+      description: `Đã xóa đơn hàng dịch vụ #${orderId.slice(-6).toUpperCase()}.`,
     });
 
     return NextResponse.json({
       success: true,
-      message: 'Order deleted successfully'
+      message: 'Order deleted successfully',
     });
-
   } catch (error) {
     console.error('Delete service order error:', error);
     return NextResponse.json(
@@ -345,7 +400,7 @@ export async function DELETE(request: NextRequest) {
   }
 }
 
-// POST /api/admin/service-orders - Gửi email hỗ trợ thủ công cho khách hàng (Admin)
+// POST /api/admin/service-orders - Gửi email hỗ trợ thủ công cho khách hàng (Admin / Staff)
 export async function POST(request: NextRequest) {
   try {
     const conn = await connectDB();
@@ -356,7 +411,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Check admin
     const token = getTokenFromCookies(request);
     if (!token) {
       return NextResponse.json(
@@ -365,17 +419,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    let isAuthorized = false;
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
-      isAuthorized = decoded.role === 'admin' || decoded.role === 'staff';
-    } catch (error) {
+    const decoded = verifyToken(token);
+    if (!decoded) {
       return NextResponse.json(
         { success: false, error: 'Invalid token' },
         { status: 401 }
       );
     }
 
+    const isAuthorized = decoded.role === 'admin' || decoded.role === 'staff';
     if (!isAuthorized) {
       return NextResponse.json(
         { success: false, error: 'Admin or Staff access required' },
@@ -393,14 +445,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (!orderId || !subject || !message) {
+    if (!orderId || !subject || !message || !mongoose.Types.ObjectId.isValid(orderId)) {
       return NextResponse.json(
-        { success: false, error: 'Missing required fields' },
+        { success: false, error: 'Missing or invalid required fields' },
         { status: 400 }
       );
     }
 
-    const order = await ServiceOrder.findById(orderId);
+    const order = await ServiceOrder.findById(orderId).lean<any>();
     if (!order) {
       return NextResponse.json(
         { success: false, error: 'Order not found' },
@@ -408,7 +460,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const user = await User.findById(order.userId);
+    const user = await User.findById(order.userId).lean<any>();
     if (!user || !user.email) {
       return NextResponse.json(
         { success: false, error: 'User not found or user email missing' },
@@ -452,38 +504,35 @@ export async function POST(request: NextRequest) {
       from: `"${emailName}" <${emailSender}>`,
       to: user.email,
       subject: `[${emailName}] ${subject}`,
-      html
+      html,
     });
 
-    // Ghi nhận audit log
     await logAdminAction(request, {
       action: 'send_email',
       resource: 'service_order',
       resourceId: orderId,
-      description: `Đã gửi email hỗ trợ thủ công tới khách hàng ${user.email} (Tiêu đề: "${subject}").`
+      description: `Đã gửi email hỗ trợ thủ công tới khách hàng ${user.email} (Tiêu đề: "${subject}").`,
     });
 
     return NextResponse.json({
       success: true,
-      message: 'Support email sent successfully'
+      message: 'Support email sent successfully',
     });
-
   } catch (error: any) {
     console.error('Send manual support email error:', error);
     return NextResponse.json(
-      { success: false, error: error.message || 'Failed to send email' },
+      { success: false, error: 'Failed to send email' },
       { status: 500 }
     );
   }
 }
 
-// Helper to send email notification
 async function sendStatusEmail(
-  userEmail: string, 
-  orderId: string, 
-  status: string, 
-  serviceName: string, 
-  refundAmount?: number, 
+  userEmail: string,
+  orderId: string,
+  status: string,
+  serviceName: string,
+  refundAmount?: number,
   customMessage?: string
 ) {
   if (!resend) return;
@@ -497,7 +546,7 @@ async function sendStatusEmail(
     completed: 'Hoàn thành thành công',
     cancelled: 'Đã hủy bỏ',
     refunded: 'Đã hoàn tiền',
-    failed: 'Thất bại'
+    failed: 'Thất bại',
   };
 
   const statusLabel = statusLabels[status] || status;
@@ -534,12 +583,16 @@ async function sendStatusEmail(
 
         ${refundNotice}
 
-        ${customMessage ? `
+        ${
+          customMessage
+            ? `
         <div style="background-color: #f3f4f6; padding: 15px; border-radius: 8px; border-left: 4px solid #3b82f6; margin: 20px 0;">
           <h4 style="margin: 0 0 8px 0; color: #1f2937;">Tin nhắn từ Ban Quản Trị:</h4>
           <p style="margin: 0; font-style: italic; color: #4b5563;">"${customMessage}"</p>
         </div>
-        ` : ''}
+        `
+            : ''
+        }
 
         <p>Cảm ơn bạn đã tin tưởng sử dụng dịch vụ của chúng tôi!</p>
       </div>
@@ -555,9 +608,9 @@ async function sendStatusEmail(
       from: `"${emailName}" <${emailSender}>`,
       to: userEmail,
       subject,
-      html
+      html,
     });
   } catch (err) {
-    console.error("Resend email delivery error:", err);
+    console.error('Resend email delivery error:', err);
   }
 }

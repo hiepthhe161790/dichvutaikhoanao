@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { connectDB } from '@/lib/db';
 import User from '@/lib/models/User';
 import { resend } from '@/lib/resend';
 import { isValidEmail } from '@/lib/auth';
+import { forgotPasswordLimiter, getClientIP } from '@/lib/rate-limiter';
 
 export async function POST(request: NextRequest) {
   try {
@@ -17,14 +19,32 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { email } = body;
 
-    if (!email || !isValidEmail(email)) {
+    if (!email || typeof email !== 'string' || !isValidEmail(email.trim())) {
       return NextResponse.json(
         { success: false, error: 'Email không hợp lệ' },
         { status: 400 }
       );
     }
 
-    const user = await User.findOne({ email: email.toLowerCase() });
+    const normalizedEmail = email.toLowerCase().trim();
+    const clientIP = getClientIP(request);
+
+    const [ipAllowed, emailAllowed] = await Promise.all([
+      forgotPasswordLimiter.isAllowed(`forgot-send-ip:${clientIP}`),
+      forgotPasswordLimiter.isAllowed(`forgot-send-email:${normalizedEmail}`),
+    ]);
+
+    if (!ipAllowed || !emailAllowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau 15 phút.',
+        },
+        { status: 429 }
+      );
+    }
+
+    const user = await User.findOne({ email: normalizedEmail });
     if (!user) {
       return NextResponse.json(
         { success: false, error: 'Email không tồn tại trong hệ thống' },
@@ -32,16 +52,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Generate a 6-digit verification code
-    const resetCode = Math.floor(100000 + Math.random() * 900000).toString();
+    // Generate cryptographically secure 6-digit verification code and store SHA-256 hash
+    const resetCode = crypto.randomInt(100000, 1000000).toString();
+    const hashedResetCode = crypto.createHash('sha256').update(resetCode).digest('hex');
     const expires = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
 
-    user.resetPasswordCode = resetCode;
-    user.resetPasswordExpires = expires;
-    await user.save();
+    await User.findByIdAndUpdate(user._id, {
+      $set: {
+        resetPasswordCode: hashedResetCode,
+        resetPasswordExpires: expires,
+        resetPasswordAttempts: 0,
+      },
+    });
 
     if (!resend) {
-      console.log(`[DEV ONLY] Reset code for ${email}: ${resetCode}`);
       return NextResponse.json(
         { success: false, error: 'Dịch vụ gửi email chưa được cấu hình. Vui lòng liên hệ Admin.' },
         { status: 500 }
@@ -64,7 +88,7 @@ export async function POST(request: NextRequest) {
             ${resetCode}
           </div>
           
-          <p style="text-align: left; font-size: 14px; color: #6b7280;">Mã xác nhận này sẽ hết hạn trong 15 phút. Nếu không phải bạn yêu cầu, vui lòng bỏ qua email này hoặc liên hệ hỗ trợ.</p>
+          <p style="text-align: left; font-size: 14px; color: #6b7280;">Mã xác nhận này sẽ hết hạn trong 15 phút (tối đa 5 lần thử). Nếu không phải bạn yêu cầu, vui lòng bỏ qua email này.</p>
         </div>
         <div style="border-top: 1px solid #e5e7eb; padding-top: 15px; text-align: center; font-size: 12px; color: #9ca3af;">
           <p>Đây là email tự động từ hệ thống ${emailName}, vui lòng không phản hồi lại email này.</p>
@@ -74,7 +98,7 @@ export async function POST(request: NextRequest) {
     `;
 
     try {
-      const { data, error: sendError } = await resend.emails.send({
+      const { error: sendError } = await resend.emails.send({
         from: `"${emailName}" <${emailSender}>`,
         to: user.email,
         subject: `[${emailName}] Mã xác nhận khôi phục mật khẩu`,

@@ -168,7 +168,7 @@ export default function ChangePasswordPage() {
 
         {/* Main Content */}
         <div className="max-w-2xl mx-auto px-4 py-8">
-          <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-sm rounded-2xl shadow-xl border border-gray-200/50 dark:border-slate-700/50 p-8">
+          <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-sm rounded-2xl shadow-xl border border-gray-200/50 dark:border-slate-700/50 p-5 sm:p-8">
             <div className="flex items-center gap-3 mb-8">
               <div className="p-3 bg-blue-100 dark:bg-blue-900/20 rounded-xl">
                 <KeyIcon className="w-6 h-6 text-blue-600 dark:text-blue-400" />

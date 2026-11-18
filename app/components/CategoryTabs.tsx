@@ -84,13 +84,13 @@ export function CategoryTabs({
                 <div className={`absolute inset-0 bg-gradient-to-br ${category.gradient} opacity-0 group-hover:opacity-10 transition-opacity duration-300`}></div>
               )}
 
-              {/* Icon with gradient background */}
+              {/* Icon */}
               <div className="relative">
                 {isActive && (
                   <div className="absolute inset-0 bg-white/20 rounded-lg blur"></div>
                 )}
-                <div className={`relative ${isActive ? '' : `bg-gradient-to-br ${category.gradient} bg-clip-text text-transparent group-hover:scale-110 transition-transform`}`}>
-                  <Icon className={`w-5 h-5 flex-shrink-0 ${isActive ? 'text-white' : ''}`} style={isActive ? {} : { WebkitTextFillColor: 'transparent' }} />
+                <div className={`relative ${isActive ? '' : 'text-blue-600 dark:text-blue-400 group-hover:scale-110 transition-transform'}`}>
+                  <Icon className={`w-5 h-5 flex-shrink-0 ${isActive ? 'text-white' : ''}`} />
                 </div>
               </div>
 

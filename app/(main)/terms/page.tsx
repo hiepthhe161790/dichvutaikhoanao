@@ -17,7 +17,7 @@ export default function TermsPage() {
             Điều Khoản Dịch Vụ
           </h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 max-w-xl mx-auto">
-            Cập nhật lần cuối: Ngày 09 tháng 08 năm 2026. Vui lòng đọc kỹ các quy định dưới đây trước khi sử dụng dịch vụ của chúng tôi.
+            Vui lòng đọc kỹ các quy định và chính sách bảo hành dưới đây trước khi giao dịch trên hệ thống.
           </p>
         </div>
 
@@ -62,7 +62,7 @@ export default function TermsPage() {
                   <strong className="text-gray-900 dark:text-white">Trường hợp được bảo hành (Đổi mới):</strong> Tài khoản không thể đăng nhập (sai mật khẩu), bị khóa/checkpoint từ trước khi mua, hoặc thiếu thông tin cấu hình so với mô tả.
                 </li>
                 <li>
-                  <strong className="text-gray-900 dark:text-white">Trường hợp từ chối bảo hành:</strong> Tài khoản bị khóa sau khi người dùng đăng nhập và đổi thông tin (đổi IP, đổi thiết bị lạ), tài khoản bị vi phạm chính sách do chạy quảng cáo bùng, spam tin nhắn, hoặc bị khóa do vi phạm các chính sách vận hành của nền tảng tương ứng.
+                  <strong className="text-gray-900 dark:text-white">Trường hợp từ chối bảo hành:</strong> Tài khoản bị khóa sau khi người dùng đã đăng nhập thành công và thay đổi thông tin bảo mật (đổi IP/thiết bị bất thường), hoặc tài khoản bị khóa do vi phạm chính sách vận hành của nền tảng tương ứng trong quá trình sử dụng.
                 </li>
               </ul>
             </div>
@@ -103,7 +103,7 @@ export default function TermsPage() {
               Giới Hạn Trách Nhiệm
             </div>
             <p className="text-gray-600 dark:text-gray-400 text-sm leading-relaxed pl-10">
-              Chúng tôi cố gắng cung cấp tài nguyên ổn định nhất. Tuy nhiên, chúng tôi không cam kết tài khoản sẽ tồn tại vĩnh viễn trên nền tảng của bên thứ ba (do thuật toán quét quét của Shopee, Facebook, Google thay đổi thường xuyên). Do đó, bạn nên sử dụng ngay sau khi mua và backup dữ liệu cần thiết.
+              Chúng tôi cố gắng cung cấp tài nguyên ổn định nhất. Tuy nhiên, chúng tôi không cam kết tài khoản sẽ tồn tại vĩnh viễn trên nền tảng của bên thứ ba (do thuật toán kiểm duyệt của Shopee, TikTok, Facebook, Google thay đổi thường xuyên). Do đó, quý khách nên kiểm tra ngay sau khi mua và sao lưu dữ liệu cần thiết.
             </p>
           </div>
 
@@ -122,8 +122,8 @@ export default function TermsPage() {
 
         {/* Footer Actions */}
         <div className="flex justify-center items-center gap-4 text-sm text-gray-500 dark:text-gray-400">
-          <Link href="/auth/register" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
-            Quay lại Đăng ký
+          <Link href="/" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
+            Quay lại Trang chủ
           </Link>
           <span>•</span>
           <Link href="/privacy" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
+import Link from "next/link";
 import { 
   CodeBracketIcon, 
   DocumentTextIcon, 
@@ -15,18 +15,20 @@ import { toast } from "sonner";
 
 export default function ApiDocsPage() {
   const [activeTab, setActiveTab] = useState("overview");
+  const baseUrl = process.env.NEXT_PUBLIC_APP_URL || "https://tainguyen247.io.vn";
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
-    toast.success("Đã sao chép vào clipboard!");
+    toast.success("Đã sao chép vào bộ nhớ tạm!");
   };
 
   const CodeBlock = ({ code, language = "json" }: { code: string, language?: string }) => (
     <div className="relative group mt-4 mb-6">
-      <div className="absolute right-2 top-2 opacity-0 group-hover:opacity-100 transition-opacity">
+      <div className="absolute right-2 top-2 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
         <button 
           onClick={() => copyToClipboard(code)}
           className="p-2 bg-gray-800 text-gray-300 rounded-lg hover:text-white hover:bg-gray-700"
+          title="Sao chép mã"
         >
           <DocumentDuplicateIcon className="w-4 h-4" />
         </button>
@@ -38,7 +40,6 @@ export default function ApiDocsPage() {
   );
 
   return (
-    <ProtectedRoute>
       <div className="min-h-screen bg-gray-50 dark:bg-slate-950 py-12">
         <div className="max-w-7xl mx-auto px-4">
           
@@ -112,9 +113,9 @@ export default function ApiDocsPage() {
                       Yêu cầu cơ bản
                     </h4>
                     <ul className="list-disc list-inside text-blue-700 dark:text-blue-300 text-sm space-y-2 ml-1">
-                      <li>Base URL: <code className="bg-blue-100 dark:bg-blue-900/40 px-1.5 py-0.5 rounded text-blue-800 dark:text-blue-200">{typeof window !== 'undefined' ? window.location.origin : 'https://yourdomain.com'}/api/v1</code></li>
+                      <li>Base URL: <code className="bg-blue-100 dark:bg-blue-900/40 px-1.5 py-0.5 rounded text-blue-800 dark:text-blue-200">{baseUrl}/api/v1</code></li>
                       <li>Tất cả API đều trả về dữ liệu định dạng JSON.</li>
-                      <li>Bạn cần tạo API Key tại trang <a href="/profile" className="underline font-bold">Profile</a> để bắt đầu.</li>
+                      <li>Bạn cần tạo API Key tại trang <Link href="/profile" className="underline font-bold">Hồ sơ cá nhân</Link> để bắt đầu.</li>
                     </ul>
                   </div>
 
@@ -283,7 +284,7 @@ export default function ApiDocsPage() {
                   <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-6">Code Mẫu Tích Hợp</h1>
                   
                   <h4 className="font-bold text-gray-900 dark:text-white mb-2">cURL</h4>
-                  <CodeBlock language="bash" code={`curl -X GET "${typeof window !== 'undefined' ? window.location.origin : 'https://yourdomain.com'}/api/v1/me" \\
+                  <CodeBlock language="bash" code={`curl -X GET "${baseUrl}/api/v1/me" \\
   -H "Authorization: Bearer YOUR_API_KEY"`} />
 
                   <h4 className="font-bold text-gray-900 dark:text-white mb-2 mt-8">PHP (cURL)</h4>
@@ -291,11 +292,11 @@ export default function ApiDocsPage() {
 $curl = curl_init();
 
 curl_setopt_array($curl, array(
-  CURLOPT_URL => 'https://yourdomain.com/api/v1/services',
+  CURLOPT_URL => '${baseUrl}/api/v1/services',
   CURLOPT_RETURNTRANSFER => true,
   CURLOPT_ENCODING => '',
   CURLOPT_MAXREDIRS => 10,
-  CURLOPT_TIMEOUT => 0,
+  CURLOPT_TIMEOUT => 20,
   CURLOPT_FOLLOWLOCATION => true,
   CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
   CURLOPT_CUSTOMREQUEST => 'GET',
@@ -311,7 +312,7 @@ echo $response;
 
                   <h4 className="font-bold text-gray-900 dark:text-white mb-2 mt-8">Node.js (Fetch)</h4>
                   <CodeBlock language="javascript" code={`const buyAccount = async () => {
-  const response = await fetch('https://yourdomain.com/api/v1/orders/buy', {
+  const response = await fetch('${baseUrl}/api/v1/orders/buy', {
     method: 'POST',
     headers: {
       'Authorization': 'Bearer YOUR_API_KEY',
@@ -336,6 +337,5 @@ buyAccount();`} />
           </div>
         </div>
       </div>
-    </ProtectedRoute>
   );
 }

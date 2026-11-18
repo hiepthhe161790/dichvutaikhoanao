@@ -1,7 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ChevronDownIcon, ChevronUpIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
+
+const FAQ_CATEGORY_LABELS: Record<string, string> = {
+  general: "Câu hỏi chung",
+  payment: "Thanh toán & Nạp tiền",
+  orders: "Đơn hàng & Nhận tài khoản",
+  order: "Đơn hàng & Nhận tài khoản",
+  account: "Tài khoản & Bảo mật",
+  warranty: "Chính sách bảo hành",
+  technical: "Hỗ trợ kỹ thuật",
+};
 
 interface FAQItem {
   id: string;
@@ -80,8 +91,8 @@ export default function FAQClient({ initialFaqData }: FAQClientProps) {
         ) : (
           Object.keys(filteredFaqData).map((category) => (
             <div key={category} className="mb-8">
-              <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-6 capitalize">
-                {category === "general" ? "Câu hỏi chung" : category}
+              <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-6">
+                {FAQ_CATEGORY_LABELS[category.toLowerCase()] || category}
               </h2>
 
               <div className="space-y-4">
@@ -128,12 +139,12 @@ export default function FAQClient({ initialFaqData }: FAQClientProps) {
           <p className="text-blue-800 dark:text-blue-300 mb-4">
             Nếu bạn không tìm thấy câu trả lời cho câu hỏi của mình, hãy liên hệ với chúng tôi.
           </p>
-          <a
+          <Link
             href="/contact"
             className="inline-block px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition"
           >
             Liên hệ hỗ trợ
-          </a>
+          </Link>
         </div>
       </div>
     </div>

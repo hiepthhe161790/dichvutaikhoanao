@@ -46,7 +46,7 @@ export async function POST(request: NextRequest) {
     // Validation
     if (!oldPassword || !newPassword || !confirmPassword) {
       return NextResponse.json(
-        { success: false, error: 'Missing required fields' },
+        { success: false, error: 'Vui lòng điền đầy đủ thông tin mật khẩu' },
         { status: 400 }
       );
     }
@@ -56,7 +56,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Password must be at least 8 characters with uppercase, lowercase, and numbers',
+          error: 'Mật khẩu mới phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường và chữ số',
         },
         { status: 400 }
       );
@@ -65,7 +65,7 @@ export async function POST(request: NextRequest) {
     // Kiểm tra password match
     if (newPassword !== confirmPassword) {
       return NextResponse.json(
-        { success: false, error: 'Passwords do not match' },
+        { success: false, error: 'Mật khẩu xác nhận không trùng khớp' },
         { status: 400 }
       );
     }
@@ -74,7 +74,7 @@ export async function POST(request: NextRequest) {
     const user = await User.findById(payload.userId);
     if (!user) {
       return NextResponse.json(
-        { success: false, error: 'User not found' },
+        { success: false, error: 'Không tìm thấy thông tin tài khoản' },
         { status: 404 }
       );
     }
@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
     const isOldPasswordValid = await verifyPassword(oldPassword, user.password);
     if (!isOldPasswordValid) {
       return NextResponse.json(
-        { success: false, error: 'Old password is incorrect' },
+        { success: false, error: 'Mật khẩu hiện tại không chính xác' },
         { status: 401 }
       );
     }

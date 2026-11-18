@@ -4,11 +4,12 @@ import ServiceOrder from '@/lib/models/ServiceOrder';
 import User from '@/lib/models/User';
 import Transaction from '@/lib/models/Transaction';
 import { getTokenFromCookies } from '@/lib/auth';
-import jwt from 'jsonwebtoken';
+import { verifyToken } from '@/lib/jwt';
 import mongoose from 'mongoose';
 import ServicePricing from '@/lib/models/ServicePricing';
+import { acquireLock, releaseLock } from '@/lib/lock';
 
-// GET /api/service-orders - Lấy danh sách đơn dịch vụ
+// GET /api/service-orders - Lấy danh sách đơn dịch vụ của user
 export async function GET(request: NextRequest) {
   try {
     const conn = await connectDB();
@@ -19,7 +20,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Get user from token
     const token = getTokenFromCookies(request);
     if (!token) {
       return NextResponse.json(
@@ -28,25 +28,22 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    let userId: string;
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
-      userId = decoded.userId;
-    } catch (error) {
+    const decoded = verifyToken(token);
+    if (!decoded) {
       return NextResponse.json(
         { success: false, error: 'Invalid token' },
         { status: 401 }
       );
     }
+    const userId = decoded.userId;
 
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
     const platform = searchParams.get('platform');
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '10');
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '10', 10) || 10));
 
-    // Build query
-    const query: any = { userId: new mongoose.Types.ObjectId(userId) };
+    const query: Record<string, unknown> = { userId: new mongoose.Types.ObjectId(userId) };
     if (status) {
       query.status = status;
     }
@@ -54,12 +51,15 @@ export async function GET(request: NextRequest) {
       query.platform = platform;
     }
 
-    const total = await ServiceOrder.countDocuments(query);
-    const orders = await ServiceOrder.find(query)
-      .populate('userId', 'email username fullName')
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit);
+    const [total, orders] = await Promise.all([
+      ServiceOrder.countDocuments(query),
+      ServiceOrder.find(query)
+        .populate('userId', 'email username fullName')
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+    ]);
 
     return NextResponse.json({
       success: true,
@@ -86,9 +86,10 @@ export async function POST(request: NextRequest) {
   let createdOrder: any = null;
   let createdTransaction: any = null;
   let previousBalance = 0;
-  let previousTotalSpent = 0;
-  let userId: string = '';
+  let userId = '';
   let totalPrice = 0;
+  let userLockKey = '';
+  let userLockOwner: string | null = null;
 
   try {
     const conn = await connectDB();
@@ -99,7 +100,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Get user from token
     const token = getTokenFromCookies(request);
     if (!token) {
       return NextResponse.json(
@@ -108,13 +108,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
-      userId = decoded.userId;
-    } catch (error) {
+    const decoded = verifyToken(token);
+    if (!decoded) {
       return NextResponse.json(
         { success: false, error: 'Invalid token' },
         { status: 401 }
+      );
+    }
+    userId = decoded.userId;
+
+    userLockKey = `lock:user:${userId}`;
+    userLockOwner = await acquireLock(userLockKey, 5, 200);
+    if (!userLockOwner) {
+      return NextResponse.json(
+        { success: false, error: 'Yêu cầu của bạn đang được xử lý, vui lòng không bấm đúp liên tiếp.' },
+        { status: 409 }
       );
     }
 
@@ -126,18 +134,24 @@ export async function POST(request: NextRequest) {
       quality,
       productLinks,
       shippingInfo,
-      note
+      note,
     } = body;
 
-    // Validation
-    if (!serviceType || !server || !productLinks || productLinks.length === 0) {
+    if (
+      !serviceType ||
+      typeof serviceType !== 'string' ||
+      !server ||
+      typeof server !== 'string' ||
+      !Array.isArray(productLinks) ||
+      productLinks.length === 0 ||
+      productLinks.length > 50
+    ) {
       return NextResponse.json(
-        { success: false, error: 'Missing required fields' },
+        { success: false, error: 'Missing or invalid required fields' },
         { status: 400 }
       );
     }
 
-    // Get service config dynamically
     const serviceConfig = await ServicePricing.findOne({ serviceType, isActive: true });
     if (!serviceConfig) {
       return NextResponse.json(
@@ -146,23 +160,39 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate product links
+    const minQuantity = serviceConfig.minQuantity || 1;
+    const maxQuantity = serviceConfig.maxQuantity || 1_000_000;
+
+    // Strictly normalize and validate every link quantity using Number() + Number.isInteger()
+    const normalizedLinks: { url: string; quantity: number }[] = [];
     for (const link of productLinks) {
-      if (!link.url || !link.quantity || link.quantity < serviceConfig.minQuantity) {
+      const url = typeof link?.url === 'string' ? link.url.trim() : '';
+      const qty =
+        typeof link?.quantity === 'number'
+          ? link.quantity
+          : Number(String(link?.quantity ?? '').trim());
+
+      if (!url || !Number.isInteger(qty) || qty < minQuantity) {
         return NextResponse.json(
-          { success: false, error: `Invalid product link. Minimum quantity is ${serviceConfig.minQuantity}` },
+          {
+            success: false,
+            error: `Link sản phẩm không hợp lệ. Số lượng phải là số nguyên tối thiểu từ ${minQuantity}`,
+          },
           { status: 400 }
         );
       }
-      if (serviceConfig.maxQuantity && link.quantity > serviceConfig.maxQuantity) {
+      if (qty > maxQuantity) {
         return NextResponse.json(
-          { success: false, error: `Invalid product link. Maximum quantity is ${serviceConfig.maxQuantity}` },
+          {
+            success: false,
+            error: `Link sản phẩm vượt quá giới hạn. Số lượng tối đa là ${maxQuantity}`,
+          },
           { status: 400 }
         );
       }
+      normalizedLinks.push({ url, quantity: qty });
     }
 
-    // Get server config
     const serverConfig = serviceConfig.servers.find((s: any) => s.id === server && s.isActive);
     if (!serverConfig) {
       return NextResponse.json(
@@ -171,21 +201,40 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Get quality config
-    const qualityConfig = serviceConfig.qualityOptions.find((q: any) => q.id === (quality || 'standard') && q.isActive);
-    const qualityMultiplier = qualityConfig?.priceMultiplier || 1.0;
+    const activeQualities = (serviceConfig.qualityOptions || []).filter((q: any) => q.isActive);
+    let qualityMultiplier = 1.0;
+    const selectedQualityId = quality || 'standard';
 
-    // Validate shipping info for buff orders
-    const requiresShipping = serviceType.includes("order") || serviceType.includes("buff");
-    if (requiresShipping) {
-      if (!shippingInfo || !shippingInfo.fullName || !shippingInfo.phoneNumber || 
-          !shippingInfo.address || !shippingInfo.province) {
+    if (activeQualities.length > 0) {
+      const qualityConfig = activeQualities.find((q: any) => q.id === selectedQualityId);
+      if (!qualityConfig) {
         return NextResponse.json(
-          { success: false, error: 'Missing shipping information for buff order' },
+          { success: false, error: 'Invalid or inactive quality option' },
           { status: 400 }
         );
       }
-      if (shippingInfo.phoneNumber.length < 10) {
+      qualityMultiplier = qualityConfig.priceMultiplier;
+    }
+
+    const requiresShipping = serviceType.includes('order');
+    if (requiresShipping) {
+      if (
+        !shippingInfo ||
+        typeof shippingInfo.fullName !== 'string' ||
+        !shippingInfo.fullName.trim() ||
+        typeof shippingInfo.phoneNumber !== 'string' ||
+        !shippingInfo.phoneNumber.trim() ||
+        typeof shippingInfo.address !== 'string' ||
+        !shippingInfo.address.trim() ||
+        typeof shippingInfo.province !== 'string' ||
+        !shippingInfo.province.trim()
+      ) {
+        return NextResponse.json(
+          { success: false, error: 'Missing shipping information for order service' },
+          { status: 400 }
+        );
+      }
+      if (shippingInfo.phoneNumber.trim().length < 10) {
         return NextResponse.json(
           { success: false, error: 'Invalid phone number' },
           { status: 400 }
@@ -193,40 +242,52 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Calculate total price
     const basePrice = serviceConfig.basePrice;
     const serverMultiplier = serverConfig.priceMultiplier;
-    
-    totalPrice = productLinks.reduce((sum: number, link: any) => {
-      const qty = parseInt(link.quantity) || 0;
-      return sum + (qty * basePrice * serverMultiplier * qualityMultiplier);
-    }, 0);
 
-    // Get user and deduct balance atomically (Race Condition prevention)
+    totalPrice = Math.ceil(
+      normalizedLinks.reduce(
+        (sum, link) => sum + link.quantity * basePrice * serverMultiplier * qualityMultiplier,
+        0
+      )
+    );
+
+    if (!Number.isFinite(totalPrice) || totalPrice <= 0) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid total price calculated' },
+        { status: 400 }
+      );
+    }
+
     const user = await User.findOneAndUpdate(
-      { _id: userId, balance: { $gte: totalPrice } },
+      { _id: userId, status: 'active', balance: { $gte: totalPrice } },
       { $inc: { balance: -totalPrice, totalSpent: totalPrice } },
       { new: true }
     );
 
     if (!user) {
-      const userExists = await User.exists({ _id: userId });
-      if (!userExists) {
+      const actualUser = await User.findById(userId).lean<{ status?: string; balance?: number }>();
+      if (!actualUser) {
         return NextResponse.json(
           { success: false, error: 'User not found' },
           { status: 404 }
         );
       }
-      
-      const actualUser = await User.findById(userId);
-      const currentBalance = actualUser?.balance || 0;
+      if (actualUser.status !== 'active') {
+        return NextResponse.json(
+          { success: false, error: 'Tài khoản của bạn đã bị khóa hoặc tạm ngưng giao dịch.' },
+          { status: 403 }
+        );
+      }
+
+      const currentBalance = actualUser.balance || 0;
       return NextResponse.json(
-        { 
-          success: false, 
+        {
+          success: false,
           error: `Số dư tài khoản không đủ. Cần thêm ${(totalPrice - currentBalance).toLocaleString('vi-VN')}đ nữa.`,
           required: totalPrice,
           current: currentBalance,
-          shortage: totalPrice - currentBalance
+          shortage: totalPrice - currentBalance,
         },
         { status: 400 }
       );
@@ -234,7 +295,6 @@ export async function POST(request: NextRequest) {
     userUpdated = true;
     previousBalance = user.balance + totalPrice;
 
-    // Create service order
     const serviceOrder = new ServiceOrder({
       userId: new mongoose.Types.ObjectId(userId),
       serviceType,
@@ -245,21 +305,20 @@ export async function POST(request: NextRequest) {
       priceMultiplier: serverMultiplier,
       estimatedTime: serverConfig.estimatedTime,
       region,
-      quality: quality || 'standard',
+      quality: selectedQualityId,
       qualityMultiplier,
-      productLinks,
+      productLinks: normalizedLinks,
       shippingInfo: requiresShipping ? shippingInfo : undefined,
-      note,
+      note: typeof note === 'string' ? note.trim() : undefined,
       totalPrice,
       basePrice,
       status: 'pending',
       paymentStatus: 'paid',
-      paymentMethod: 'wallet'
+      paymentMethod: 'wallet',
     });
 
     createdOrder = await serviceOrder.save();
 
-    // Create transaction record
     const transaction = new Transaction({
       userId: new mongoose.Types.ObjectId(userId),
       type: 'purchase',
@@ -269,28 +328,29 @@ export async function POST(request: NextRequest) {
       balanceAfter: user.balance,
       status: 'completed',
       description: `Service order: ${serviceConfig.serviceName} - ${serverConfig.name}`,
-      relatedOrderId: serviceOrder._id
+      relatedOrderId: serviceOrder._id,
     });
 
     createdTransaction = await transaction.save();
 
-    return NextResponse.json({
-      success: true,
-      data: {
-        order: createdOrder,
-        transaction: createdTransaction
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          order: createdOrder,
+          transaction: createdTransaction,
+        },
+        message: 'Service order created successfully',
       },
-      message: 'Service order created successfully'
-    }, { status: 201 });
-
+      { status: 201 }
+    );
   } catch (error) {
     console.error('Create service order error:', error);
 
-    // Rollback on error
     try {
       if (userUpdated) {
         await User.findByIdAndUpdate(userId, {
-          $inc: { balance: totalPrice, totalSpent: -totalPrice }
+          $inc: { balance: totalPrice, totalSpent: -totalPrice },
         });
       }
       if (createdOrder) {
@@ -307,5 +367,9 @@ export async function POST(request: NextRequest) {
       { success: false, error: 'Failed to create service order' },
       { status: 500 }
     );
+  } finally {
+    if (userLockOwner) {
+      await releaseLock(userLockKey, userLockOwner);
+    }
   }
 }

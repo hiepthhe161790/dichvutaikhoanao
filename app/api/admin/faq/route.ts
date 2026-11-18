@@ -2,11 +2,41 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import FAQ from '@/lib/models/FAQ';
 import { getTokenFromCookies } from '@/lib/auth';
-import jwt from 'jsonwebtoken';
+import { verifyToken } from '@/lib/jwt';
+
+function verifyAdminRequest(request: NextRequest) {
+  const token = getTokenFromCookies(request);
+  if (!token) {
+    return NextResponse.json(
+      { success: false, error: 'Unauthorized' },
+      { status: 401 }
+    );
+  }
+
+  const decoded = verifyToken(token);
+  if (!decoded) {
+    return NextResponse.json(
+      { success: false, error: 'Invalid token' },
+      { status: 401 }
+    );
+  }
+
+  if (decoded.role !== 'admin') {
+    return NextResponse.json(
+      { success: false, error: 'Forbidden - Admin access required' },
+      { status: 403 }
+    );
+  }
+
+  return null;
+}
 
 // GET /api/admin/faq - Lấy tất cả FAQ (cho admin)
 export async function GET(request: NextRequest) {
   try {
+    const authError = verifyAdminRequest(request);
+    if (authError) return authError;
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -15,26 +45,9 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Verify admin token (you might want to add admin role check)
-    const token = getTokenFromCookies(request);
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    try {
-      jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    } catch (error) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
-      );
-    }
-
     const faqs = await FAQ.find({})
-      .sort({ category: 1, order: 1, createdAt: -1 });
+      .sort({ category: 1, order: 1, createdAt: -1 })
+      .lean();
 
     return NextResponse.json({
       success: true,
@@ -52,6 +65,9 @@ export async function GET(request: NextRequest) {
 // POST /api/admin/faq - Tạo FAQ mới
 export async function POST(request: NextRequest) {
   try {
+    const authError = verifyAdminRequest(request);
+    if (authError) return authError;
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -60,29 +76,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify admin token
-    const token = getTokenFromCookies(request);
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    try {
-      jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    } catch (error) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
-      );
-    }
-
     const body = await request.json();
     const { question, answer, category, isActive, order } = body;
 
-    // Validate input
-    if (!question || !answer) {
+    if (typeof question !== 'string' || !question.trim() || typeof answer !== 'string' || !answer.trim()) {
       return NextResponse.json(
         { success: false, error: 'Question and answer are required' },
         { status: 400 }
@@ -92,9 +89,9 @@ export async function POST(request: NextRequest) {
     const faq = new FAQ({
       question: question.trim(),
       answer: answer.trim(),
-      category: category || 'general',
-      isActive: isActive !== undefined ? isActive : true,
-      order: order || 0,
+      category: typeof category === 'string' && category.trim() ? category.trim() : 'general',
+      isActive: typeof isActive === 'boolean' ? isActive : true,
+      order: typeof order === 'number' && Number.isFinite(order) ? order : 0,
     });
 
     await faq.save();

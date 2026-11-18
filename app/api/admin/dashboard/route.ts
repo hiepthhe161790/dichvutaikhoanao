@@ -2,27 +2,44 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import User from '@/lib/models/User';
 import Order from '@/lib/models/Order';
-// import Product from '@/lib/models/Product';
 import Invoice from '@/lib/models/Invoice';
 import Webhook from '@/lib/models/Webhook';
+import { getTokenFromCookies } from '@/lib/auth';
+import { verifyToken } from '@/lib/jwt';
+import { hasApiAccess, Role } from '@/lib/config/permissions';
+
+function computeGrowthPercent(current: number, previous: number): number {
+  if (previous <= 0) {
+    return current > 0 ? 100 : 0;
+  }
+  return Math.round(((current - previous) / previous) * 100);
+}
 
 // GET /api/admin/dashboard - Lấy thống kê dashboard
 export async function GET(request: NextRequest) {
   try {
-    // Get user ID from middleware headers
-    const userId = request.headers.get('x-user-id');
-    const userRole = request.headers.get('x-user-role');
-    console.log('Admin Dashboard accessed by user:', userId, 'with role:', userRole);
-    if (!userId || userRole !== 'admin') {
+    const token = getTokenFromCookies(request);
+    const decoded = token ? verifyToken(token) : null;
+    if (!decoded) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized' },
         { status: 401 }
       );
     }
 
+    if (!hasApiAccess(decoded.role as Role, '/api/admin/dashboard')) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden' },
+        { status: 403 }
+      );
+    }
+
     await connectDB();
 
-    // Get statistics
+    const now = new Date();
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const sixtyDaysAgo = new Date(now.getTime() - 60 * 24 * 60 * 60 * 1000);
+
     const [
       totalUsers,
       totalOrders,
@@ -33,6 +50,12 @@ export async function GET(request: NextRequest) {
       webhooksCount,
       recentOrders,
       recentInvoicesRaw,
+      invoiceTotalsAgg,
+      currentPeriodUsers,
+      previousPeriodUsers,
+      currentPeriodOrders,
+      previousPeriodOrders,
+      depositPeriodAgg,
     ] = await Promise.all([
       User.countDocuments(),
       Order.countDocuments(),
@@ -44,34 +67,65 @@ export async function GET(request: NextRequest) {
       Order.find()
         .sort({ createdAt: -1 })
         .limit(10)
-        .populate('userId', 'email username')
-        .populate('productId', 'title price'),
+        .populate('userId', 'email fullName')
+        .populate('productId', 'title price')
+        .lean(),
       Invoice.find()
         .sort({ createdAt: -1 })
-        .limit(10),
+        .limit(10)
+        .lean(),
+      Invoice.aggregate([
+        { $match: { status: 'completed' } },
+        {
+          $group: {
+            _id: null,
+            totalDeposited: { $sum: { $ifNull: ['$amount', 0] } },
+            totalBonus: { $sum: { $ifNull: ['$bonus', 0] } },
+          },
+        },
+      ]),
+      User.countDocuments({ createdAt: { $gte: thirtyDaysAgo } }),
+      User.countDocuments({ createdAt: { $gte: sixtyDaysAgo, $lt: thirtyDaysAgo } }),
+      Order.countDocuments({ createdAt: { $gte: thirtyDaysAgo } }),
+      Order.countDocuments({ createdAt: { $gte: sixtyDaysAgo, $lt: thirtyDaysAgo } }),
+      Invoice.aggregate([
+        {
+          $match: {
+            status: 'completed',
+            createdAt: { $gte: sixtyDaysAgo },
+          },
+        },
+        {
+          $group: {
+            _id: {
+              $cond: [{ $gte: ['$createdAt', thirtyDaysAgo] }, 'current', 'previous'],
+            },
+            total: { $sum: { $ifNull: ['$amount', 0] } },
+          },
+        },
+      ]),
     ]);
 
-    // Get user emails for recent invoices
-    const userIds = recentInvoicesRaw.map(inv => inv.userId).filter(id => id);
-    const users = await User.find({ _id: { $in: userIds } }).select('email username');
-    const userMap = new Map(users.map(u => [u._id.toString(), u]));
+    const userIds = recentInvoicesRaw
+      .map((inv: any) => inv.userId)
+      .filter((id: unknown) => Boolean(id));
+    const users = await User.find({ _id: { $in: userIds } })
+      .select('email fullName')
+      .lean();
+    const userMap = new Map(users.map((u: any) => [u._id.toString(), u]));
 
-    // Calculate totals
-    const completedInvoicesData = await Invoice.find({ status: 'completed' }).select('amount bonus');
-    const totalDeposited = completedInvoicesData.reduce((sum, inv) => sum + (inv.amount || 0), 0);
-    const totalBonus = completedInvoicesData.reduce((sum, inv) => sum + (inv.bonus || 0), 0);
+    const totalDeposited = invoiceTotalsAgg[0]?.totalDeposited || 0;
+    const totalBonus = invoiceTotalsAgg[0]?.totalBonus || 0;
 
-    // Calculate growth percentages (mock data - can be improved with date ranges)
-    const previousMonthUsers = Math.max(1, Math.floor(totalUsers * 0.85));
-    const userGrowth = Math.round(((totalUsers - previousMonthUsers) / previousMonthUsers) * 100);
+    const currentDeposited =
+      depositPeriodAgg.find((row: { _id: string; total: number }) => row._id === 'current')?.total || 0;
+    const previousDeposited =
+      depositPeriodAgg.find((row: { _id: string; total: number }) => row._id === 'previous')?.total || 0;
 
-    const previousMonthOrders = Math.max(1, Math.floor(totalOrders * 0.88));
-    const orderGrowth = Math.round(((totalOrders - previousMonthOrders) / previousMonthOrders) * 100);
+    const userGrowth = computeGrowthPercent(currentPeriodUsers, previousPeriodUsers);
+    const orderGrowth = computeGrowthPercent(currentPeriodOrders, previousPeriodOrders);
+    const depositGrowth = computeGrowthPercent(currentDeposited, previousDeposited);
 
-    const previousMonthDeposited = Math.max(1, Math.floor(totalDeposited * 0.75));
-    const depositGrowth = Math.round(((totalDeposited - previousMonthDeposited) / previousMonthDeposited) * 100);
-
-    // System status
     const systemStatus = {
       server: 'online',
       database: 'healthy',
@@ -108,7 +162,7 @@ export async function GET(request: NextRequest) {
           status: order.status,
         })),
         recentInvoices: recentInvoicesRaw.map((invoice: any) => {
-          const user = userMap.get(invoice.userId);
+          const user = invoice.userId ? userMap.get(invoice.userId.toString()) : undefined;
           return {
             id: invoice._id,
             user: user?.email || 'Unknown',

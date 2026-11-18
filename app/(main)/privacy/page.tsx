@@ -17,7 +17,7 @@ export default function PrivacyPage() {
             Chính Sách Bảo Mật
           </h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 max-w-xl mx-auto">
-            Cập nhật lần cuối: Ngày 09 tháng 08 năm 2026. Chúng tôi cam kết bảo vệ tuyệt đối thông tin cá nhân và dữ liệu giao dịch của bạn.
+            Chúng tôi cam kết bảo vệ tuyệt đối thông tin cá nhân và dữ liệu giao dịch của quý khách hàng.
           </p>
         </div>
 
@@ -33,9 +33,9 @@ export default function PrivacyPage() {
             <div className="text-gray-600 dark:text-gray-400 text-sm leading-relaxed pl-10 space-y-2">
               <p>Chúng tôi chỉ thu thập các thông tin cơ bản phục vụ quá trình tạo tài khoản và bảo mật giao dịch, bao gồm:</p>
               <ul className="list-disc pl-5 space-y-1">
-                <li>Tên đăng nhập (Username) và Email liên hệ để nhận hóa đơn/thông tin tài khoản.</li>
+                <li>Họ tên, Số điện thoại và Địa chỉ Email liên hệ để xác thực tài khoản và nhận thông tin đơn hàng.</li>
                 <li>Lịch sử giao dịch, lịch sử nạp tiền và lịch sử mua tài khoản của bạn trên hệ thống.</li>
-                <li>Địa chỉ IP và thông tin thiết bị (User Agent) khi bạn thao tác để tăng cường bảo mật tài khoản chống đăng nhập trái phép.</li>
+                <li>Địa chỉ IP và thông tin thiết bị khi bạn thao tác để tăng cường bảo mật tài khoản chống đăng nhập trái phép.</li>
               </ul>
             </div>
           </div>
@@ -49,10 +49,10 @@ export default function PrivacyPage() {
             <div className="text-gray-600 dark:text-gray-400 text-sm leading-relaxed pl-10 space-y-2">
               <p>Mọi thông tin thu thập được sử dụng duy nhất cho các mục đích:</p>
               <ul className="list-disc pl-5 space-y-1">
-                <li>Cung cấp và giao dịch tài nguyên/tài khoản ảo đến hòm thư của bạn.</li>
-                <li>Gửi thông báo email tự động khi trạng thái đơn hàng của bạn thay đổi (Completed, Failed, Refunded).</li>
+                <li>Cung cấp và bàn giao tài nguyên/tài khoản số tự động ngay trên hệ thống.</li>
+                <li>Gửi thông báo tự động khi trạng thái đơn hàng hoặc yêu cầu nạp tiền được cập nhật.</li>
                 <li>Xác minh giao dịch nạp tiền qua hệ thống tự động ngân hàng/PayOS.</li>
-                <li>Hỗ trợ xử lý kỹ thuật, giải đáp khiếu nại thông qua hệ thống Support Ticket.</li>
+                <li>Hỗ trợ xử lý kỹ thuật, giải đáp khiếu nại và bảo hành đơn hàng.</li>
               </ul>
             </div>
           </div>
@@ -105,8 +105,8 @@ export default function PrivacyPage() {
 
         {/* Footer Actions */}
         <div className="flex justify-center items-center gap-4 text-sm text-gray-500 dark:text-gray-400">
-          <Link href="/auth/register" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
-            Quay lại Đăng ký
+          <Link href="/" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
+            Quay lại Trang chủ
           </Link>
           <span>•</span>
           <Link href="/terms" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">

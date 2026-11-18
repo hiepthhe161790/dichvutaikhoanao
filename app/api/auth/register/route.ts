@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     // Validation
     if (!email || !phone || !fullName || !password) {
       return NextResponse.json(
-        { success: false, error: 'Missing required fields' },
+        { success: false, error: 'Vui lòng điền đầy đủ thông tin bắt buộc' },
         { status: 400 }
       );
     }
@@ -55,7 +55,7 @@ export async function POST(request: NextRequest) {
     // Validate email format
     if (!isValidEmail(email)) {
       return NextResponse.json(
-        { success: false, error: 'Invalid email format' },
+        { success: false, error: 'Định dạng email không hợp lệ' },
         { status: 400 }
       );
     }
@@ -63,7 +63,7 @@ export async function POST(request: NextRequest) {
     // Validate phone format
     if (!isValidPhone(phone)) {
       return NextResponse.json(
-        { success: false, error: 'Invalid phone format (Vietnam only)' },
+        { success: false, error: 'Số điện thoại không đúng định dạng Việt Nam (10 số)' },
         { status: 400 }
       );
     }
@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Password must be at least 8 characters with uppercase, lowercase, and numbers',
+          error: 'Mật khẩu phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường và chữ số',
         },
         { status: 400 }
       );
@@ -82,7 +82,7 @@ export async function POST(request: NextRequest) {
     // Kiểm tra password match
     if (password !== confirmPassword) {
       return NextResponse.json(
-        { success: false, error: 'Passwords do not match' },
+        { success: false, error: 'Mật khẩu xác nhận không trùng khớp' },
         { status: 400 }
       );
     }
@@ -96,7 +96,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: existingUser.email === email.toLowerCase() ? 'Email already registered' : 'Phone already registered',
+          error: existingUser.email === email.toLowerCase() ? 'Địa chỉ email này đã được đăng ký' : 'Số điện thoại này đã được đăng ký',
         },
         { status: 400 }
       );

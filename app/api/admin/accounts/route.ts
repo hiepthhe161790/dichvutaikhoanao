@@ -1,12 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Account from '@/lib/models/Account';
 import Product from '@/lib/models/Product';
 import { decrypt } from '@/lib/encryption';
+import { getTokenFromCookies } from '@/lib/auth';
+import { verifyToken } from '@/lib/jwt';
+import { hasApiAccess, Role } from '@/lib/config/permissions';
 
-// GET /api/accounts?productId=xxx&page=1&limit=50&status=available
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// GET /api/admin/accounts?productId=xxx&page=1&limit=50&status=available
 export async function GET(request: NextRequest) {
   try {
+    const token = getTokenFromCookies(request);
+    const decoded = token ? verifyToken(token) : null;
+    if (!decoded) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
+    if (!hasApiAccess(decoded.role as Role, '/api/admin/accounts')) {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden' },
+        { status: 403 }
+      );
+    }
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -17,20 +41,21 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const productId = searchParams.get('productId');
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '50');
+    const rawPage = Number.parseInt(searchParams.get('page') || '1', 10);
+    const rawLimit = Number.parseInt(searchParams.get('limit') || '50', 10);
+    const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 200) : 50;
     const status = searchParams.get('status');
-    const search = searchParams.get('search');
+    const search = searchParams.get('search')?.trim();
 
-    if (!productId) {
+    if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
       return NextResponse.json(
-        { success: false, error: 'Missing productId' },
+        { success: false, error: 'Missing or invalid productId' },
         { status: 400 }
       );
     }
 
-    // Kiểm tra product tồn tại
-    const product = await Product.findById(productId);
+    const product = await Product.findById(productId).lean();
     if (!product) {
       return NextResponse.json(
         { success: false, error: 'Product not found' },
@@ -38,26 +63,28 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Build query
-    const query: any = { productId };
+    const query: Record<string, unknown> = { productId };
     if (status && status !== 'all') {
       query.status = status;
     }
 
     if (search) {
+      const safeRegex = escapeRegex(search);
       query.$or = [
-        { username: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { phone: { $regex: search, $options: 'i' } }
+        { username: { $regex: safeRegex, $options: 'i' } },
+        { email: { $regex: safeRegex, $options: 'i' } },
+        { phone: { $regex: safeRegex, $options: 'i' } },
       ];
     }
 
-    const total = await Account.countDocuments(query);
-    const accountsRaw = await Account.find(query)
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .sort({ createdAt: -1 })
-      .lean();
+    const [total, accountsRaw] = await Promise.all([
+      Account.countDocuments(query),
+      Account.find(query)
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .sort({ createdAt: -1 })
+        .lean(),
+    ]);
 
     const accounts = accountsRaw.map((acc: any) => {
       if (acc.password) {

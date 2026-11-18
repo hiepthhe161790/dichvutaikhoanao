@@ -1,16 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Invoice from '@/lib/models/Invoice';
 import User from '@/lib/models/User';
+import Transaction from '@/lib/models/Transaction';
 import { getTokenFromCookies } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
 import { logAction } from '@/lib/utils/logger';
 
+function escapeRegex(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
-// GET /api/admin/payments - Lấy danh sách giao dịch
+// GET /api/admin/payments - Lấy danh sách giao dịch nạp tiền (Admin only)
 export async function GET(request: NextRequest) {
   try {
-    // Verify admin token
     const token = getTokenFromCookies(request);
     if (!token) {
       return NextResponse.json(
@@ -20,27 +24,26 @@ export async function GET(request: NextRequest) {
     }
 
     const decoded = verifyToken(token);
-    if (!decoded) {
+    if (!decoded || decoded.role !== 'admin') {
       return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
+        { success: false, error: 'Forbidden - Admin access required' },
+        { status: 403 }
       );
     }
 
     const { searchParams } = new URL(request.url);
     const status = searchParams.get('status');
     const method = searchParams.get('method');
-    const search = searchParams.get('search');
+    const search = searchParams.get('search')?.trim();
     const startDate = searchParams.get('startDate');
     const endDate = searchParams.get('endDate');
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '20');
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '20', 10) || 20));
     const skip = (page - 1) * limit;
 
     await connectDB();
 
-    // Build query
-    const query: any = {};
+    const query: Record<string, any> = {};
     if (status) {
       query.status = status;
     }
@@ -48,24 +51,25 @@ export async function GET(request: NextRequest) {
       query.paymentMethod = method;
     }
     if (search) {
-      // Try parsing as number for orderCode search
-      const searchNum = parseInt(search);
-      if (!isNaN(searchNum)) {
+      const searchNum = Number(search);
+      if (Number.isSafeInteger(searchNum) && /^\d+$/.test(search)) {
         query.orderCode = searchNum;
       } else {
-        // Search by user details
+        const safeRegex = escapeRegex(search);
         const matchedUsers = await User.find({
           $or: [
-            { email: { $regex: search, $options: 'i' } },
-            { fullName: { $regex: search, $options: 'i' } },
-            { username: { $regex: search, $options: 'i' } }
-          ]
-        }).select('_id');
-        const userIds = matchedUsers.map(u => u._id);
+            { email: { $regex: safeRegex, $options: 'i' } },
+            { fullName: { $regex: safeRegex, $options: 'i' } },
+            { username: { $regex: safeRegex, $options: 'i' } },
+          ],
+        })
+          .select('_id')
+          .lean<Array<{ _id: mongoose.Types.ObjectId }>>();
+        const userIds = matchedUsers.map((u) => u._id.toString());
         query.userId = { $in: userIds };
       }
     }
-    
+
     if (startDate || endDate) {
       query.createdAt = {};
       if (startDate) {
@@ -78,22 +82,21 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Get total count
-    const total = await Invoice.countDocuments(query);
+    const [total, invoices] = await Promise.all([
+      Invoice.countDocuments(query),
+      Invoice.find(query)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+    ]);
 
-    // Get invoices
-    const invoices = await Invoice.find(query)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
+    const userIds = invoices.map((inv) => inv.userId).filter((id) => mongoose.Types.ObjectId.isValid(id));
+    const users = await User.find({ _id: { $in: userIds } })
+      .select('email fullName username')
       .lean();
+    const userMap = new Map(users.map((u: any) => [u._id.toString(), u]));
 
-    // Get user info for these invoices
-    const userIds = invoices.map(inv => inv.userId).filter(id => id);
-    const users = await User.find({ _id: { $in: userIds } }).select('email fullName username');
-    const userMap = new Map(users.map(u => [u._id.toString(), u]));
-
-    // Format data for frontend
     const transactions = invoices.map((invoice: any) => {
       const user = userMap.get(invoice.userId);
       return {
@@ -101,11 +104,11 @@ export async function GET(request: NextRequest) {
         transactionId: invoice._id.toString().slice(-12).toUpperCase(),
         userName: user?.fullName || user?.username || user?.email || 'Unknown',
         userEmail: user?.email || 'Unknown',
-        type: 'deposit', // All invoices are deposits
+        type: 'deposit',
         amount: invoice.amount,
         bonus: invoice.bonus || 0,
         totalAmount: (invoice.amount || 0) + (invoice.bonus || 0),
-        status: invoice.status, // pending, completed, failed
+        status: invoice.status,
         time: new Date(invoice.createdAt).toLocaleString('vi-VN'),
         date: invoice.createdAt,
         description: invoice.description || '',
@@ -114,12 +117,9 @@ export async function GET(request: NextRequest) {
       };
     });
 
-    // Calculate stats
-    const [depositStats, completedStats] = await Promise.all([
+    const [depositStats, completedStats, pendingCount] = await Promise.all([
       Invoice.aggregate([
-        {
-          $match: { status: 'completed' },
-        },
+        { $match: { status: 'completed' } },
         {
           $group: {
             _id: null,
@@ -130,14 +130,13 @@ export async function GET(request: NextRequest) {
         },
       ]),
       Invoice.countDocuments({ status: 'completed' }),
+      Invoice.countDocuments({ status: 'pending' }),
     ]);
-
-    const pendingCount = await Invoice.countDocuments({ status: 'pending' });
 
     const stats = {
       totalDeposit: depositStats[0]?.totalDeposit || 0,
       totalBonus: depositStats[0]?.totalBonus || 0,
-      totalWithdraw: 0, // No withdrawal in current system
+      totalWithdraw: 0,
       pendingCount,
       completedCount: completedStats,
     };
@@ -164,10 +163,9 @@ export async function GET(request: NextRequest) {
   }
 }
 
-// PATCH /api/admin/payments - Cập nhật trạng thái giao dịch
+// PATCH /api/admin/payments - Cập nhật trạng thái giao dịch nguyên tử (Admin only)
 export async function PATCH(request: NextRequest) {
   try {
-    // Verify admin token
     const token = getTokenFromCookies(request);
     if (!token) {
       return NextResponse.json(
@@ -177,26 +175,23 @@ export async function PATCH(request: NextRequest) {
     }
 
     const decoded = verifyToken(token);
-    if (!decoded) {
+    if (!decoded || decoded.role !== 'admin') {
       return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
+        { success: false, error: 'Forbidden - Admin access required' },
+        { status: 403 }
       );
     }
 
     const body = await request.json();
     const { invoiceId, status } = body;
 
-    if (!invoiceId || !status) {
+    if (!invoiceId || !status || !mongoose.Types.ObjectId.isValid(invoiceId)) {
       return NextResponse.json(
-        { success: false, error: 'Missing invoiceId or status' },
+        { success: false, error: 'Missing or invalid invoiceId / status' },
         { status: 400 }
       );
     }
 
-    await connectDB();
-
-    // Validate status
     const validStatuses = ['pending', 'completed', 'failed'];
     if (!validStatuses.includes(status)) {
       return NextResponse.json(
@@ -205,8 +200,9 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const existingInvoice = await Invoice.findById(invoiceId);
+    await connectDB();
 
+    const existingInvoice = await Invoice.findById(invoiceId).lean<any>();
     if (!existingInvoice) {
       return NextResponse.json(
         { success: false, error: 'Invoice not found' },
@@ -215,52 +211,144 @@ export async function PATCH(request: NextRequest) {
     }
 
     const oldStatus = existingInvoice.status;
-    const newStatus = status;
+    const newStatus = status as 'pending' | 'completed' | 'failed';
     const creditAmount = (existingInvoice.amount || 0) + (existingInvoice.bonus || 0);
 
-    // Xử lý logic cộng/trừ tiền khi thay đổi trạng thái
-    if (oldStatus !== newStatus) {
-      if (newStatus === 'completed') {
-        // Chuyển sang duyệt -> Cộng tiền
+    if (oldStatus === newStatus) {
+      const user = await User.findById(existingInvoice.userId).select('email username').lean();
+      return NextResponse.json({
+        success: true,
+        message: 'Invoice status unchanged',
+        data: {
+          ...existingInvoice,
+          userId: user,
+        },
+      });
+    }
+
+    let updatedInvoice;
+
+    if (newStatus === 'completed') {
+      // Transition from non-completed -> completed atomically
+      updatedInvoice = await Invoice.findOneAndUpdate(
+        { _id: invoiceId, status: { $ne: 'completed' } },
+        {
+          $set: { status: 'completed', paymentDate: new Date() },
+          $unset: { expiresAt: 1 },
+        },
+        { new: true }
+      );
+
+      if (!updatedInvoice) {
+        return NextResponse.json(
+          { success: false, error: 'Hóa đơn này đã được duyệt trước đó bởi tiến trình khác' },
+          { status: 409 }
+        );
+      }
+
+      const updatedUser = await User.findByIdAndUpdate(
+        existingInvoice.userId,
+        { $inc: { balance: creditAmount } },
+        { new: true }
+      );
+
+      if (updatedUser) {
+        const balanceAfter = updatedUser.balance;
+        const balanceBefore = balanceAfter - creditAmount;
+
+        await Transaction.create({
+          userId: updatedUser._id,
+          type: 'deposit',
+          amount: creditAmount,
+          status: 'completed',
+          method: existingInvoice.paymentMethod === 'manual' ? 'manual' : 'payos',
+          description: `Admin duyệt hóa đơn nạp tiền #${existingInvoice.orderCode}`,
+          balanceBefore,
+          balanceAfter,
+        });
+      }
+    } else if (oldStatus === 'completed') {
+      // Reversing a completed invoice: first ensure user has sufficient balance to deduct
+      const updatedUser = await User.findOneAndUpdate(
+        { _id: existingInvoice.userId, balance: { $gte: creditAmount } },
+        { $inc: { balance: -creditAmount } },
+        { new: true }
+      );
+
+      if (!updatedUser) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Không thể hoàn tác hóa đơn đã duyệt vì người dùng không còn đủ số dư khả dụng trong ví.',
+          },
+          { status: 400 }
+        );
+      }
+
+      updatedInvoice = await Invoice.findOneAndUpdate(
+        { _id: invoiceId, status: 'completed' },
+        { $set: { status: newStatus }, $unset: { paymentDate: 1 } },
+        { new: true }
+      );
+
+      if (!updatedInvoice) {
+        // Rollback balance deduction if invoice state changed concurrently
         await User.findByIdAndUpdate(existingInvoice.userId, {
           $inc: { balance: creditAmount },
         });
-      } else if (oldStatus === 'completed') {
-        // Từ duyệt chuyển về trạng thái khác -> Trừ tiền đã cộng để tránh cộng dồn khi duyệt lại
-        await User.findByIdAndUpdate(existingInvoice.userId, {
-          $inc: { balance: -creditAmount },
-        });
+        return NextResponse.json(
+          { success: false, error: 'Trạng thái hóa đơn đã thay đổi đồng thời' },
+          { status: 409 }
+        );
+      }
+
+      const balanceAfter = updatedUser.balance;
+      const balanceBefore = balanceAfter + creditAmount;
+
+      await Transaction.create({
+        userId: updatedUser._id,
+        type: 'withdraw',
+        amount: creditAmount,
+        status: 'completed',
+        method: 'system',
+        description: `Thu hồi số dư do Admin chuyển hóa đơn #${existingInvoice.orderCode} từ completed sang ${newStatus}`,
+        balanceBefore,
+        balanceAfter,
+      });
+    } else {
+      // Transition between pending <-> failed
+      updatedInvoice = await Invoice.findOneAndUpdate(
+        { _id: invoiceId, status: oldStatus },
+        { $set: { status: newStatus } },
+        { new: true }
+      );
+
+      if (!updatedInvoice) {
+        return NextResponse.json(
+          { success: false, error: 'Trạng thái hóa đơn đã thay đổi đồng thời' },
+          { status: 409 }
+        );
       }
     }
 
-    // Cập nhật trạng thái mới
-    existingInvoice.status = newStatus;
-    existingInvoice.paymentDate = newStatus === 'completed' ? new Date() : undefined;
-
-    const invoice = await existingInvoice.save();
-
-    // Ghi audit log thay đổi trạng thái hóa đơn bởi Admin
     await logAction({
       action: `admin_payment_update_${newStatus}`,
       actor: decoded.userId,
       actorRole: 'admin',
       target: 'transaction',
       targetId: invoiceId,
-      changes: [
-        { field: 'status', oldValue: oldStatus, newValue: newStatus }
-      ],
-      status: 'success'
+      changes: [{ field: 'status', oldValue: oldStatus, newValue: newStatus }],
+      status: 'success',
     });
 
-    // Get user info
-    const user = await User.findById(invoice.userId).select('email username');
+    const user = await User.findById(updatedInvoice.userId).select('email username').lean();
 
     return NextResponse.json({
       success: true,
       message: 'Invoice status updated successfully',
       data: {
-        ...invoice.toObject(),
-        userId: user, // Replace userId string with user object
+        ...updatedInvoice.toObject(),
+        userId: user,
       },
     });
   } catch (error) {

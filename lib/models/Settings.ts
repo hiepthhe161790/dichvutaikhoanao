@@ -29,12 +29,12 @@ const SettingsSchema: Schema = new Schema({
   platformEmail: {
     type: String,
     required: true,
-    default: 'support@hhshopee.vn'
+    default: 'support@tainguyen247.io.vn'
   },
   platformPhone: {
     type: String,
     required: true,
-    default: '0123456789'
+    default: '0987654321'
   },
   serviceFee: {
     type: Number,

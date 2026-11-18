@@ -12,7 +12,7 @@ export interface IInvoice extends Document {
   paymentMethod: 'payos' | 'manual'; // Payment method used
   bankAccountId?: string; // Bank account ID for manual payment
   paymentDate?: Date; // When payment was completed
-  expiresAt: Date; // When invoice expires
+  expiresAt?: Date; // When pending invoice expires
   qrCode?: string; // PayOS QR code for payment
   checkoutUrl?: string; // PayOS checkout URL
   createdAt: Date;
@@ -69,7 +69,7 @@ const InvoiceSchema = new Schema<IInvoice>(
     },
     expiresAt: { 
       type: Date, 
-      default: () => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
+      default: () => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days for non-completed
     },
     qrCode: {
       type: String
@@ -81,8 +81,14 @@ const InvoiceSchema = new Schema<IInvoice>(
   { timestamps: true }
 );
 
-// TTL Index: Auto-delete after 30 days
-InvoiceSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+// Partial TTL Index: Only auto-delete non-completed invoices after expiresAt; NEVER delete 'completed' revenue records
+InvoiceSchema.index(
+  { expiresAt: 1 },
+  {
+    expireAfterSeconds: 0,
+    partialFilterExpression: { status: { $in: ['pending', 'failed', 'expired'] } }
+  }
+);
 
 // Compound index for fast queries
 InvoiceSchema.index({ userId: 1, status: 1, createdAt: -1 });

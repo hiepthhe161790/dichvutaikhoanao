@@ -13,11 +13,10 @@ export interface IWebhookData {
   counterAccountNumber?: string;
   virtualAccountName?: string;
   currency?: string;
-  orderCode?: string | number; // Support both string and number for int64
+  orderCode?: string | number;
   paymentLinkId?: string;
   code?: string;
   desc?: string;
-  // signature removed - moved to root level
 }
 
 export interface IWebhook extends Document {
@@ -26,10 +25,10 @@ export interface IWebhook extends Document {
   desc: string;
   success: boolean;
   data: IWebhookData;
-  signature: string; // Move signature to root level
-  isSignatureValid?: boolean; // Track if webhook signature was valid
+  signature: string;
+  isSignatureValid?: boolean;
   status: 'pending' | 'completed' | 'expired';
-  expiresAt: Date; // TTL: auto-delete after 24 hours
+  expiresAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -47,11 +46,10 @@ const WebhookDataSchema = new Schema<IWebhookData>({
   counterAccountNumber: { type: String, default: '' },
   virtualAccountName: { type: String, default: '' },
   currency: { type: String, default: 'VND' },
-  orderCode: { type: Schema.Types.Mixed }, // Support both string and number for int64
+  orderCode: { type: Schema.Types.Mixed },
   paymentLinkId: { type: String },
   code: { type: String, default: '00' },
   desc: { type: String, default: 'success' }
-  // signature removed - moved to root level
 }, { strict: false });
 
 const WebhookSchema = new Schema<IWebhook>({
@@ -59,8 +57,8 @@ const WebhookSchema = new Schema<IWebhook>({
   desc: { type: String, default: 'success' },
   success: { type: Boolean, default: true },
   data: { type: WebhookDataSchema },
-  signature: { type: String }, // Move signature to root level
-  isSignatureValid: { type: Boolean, default: false }, // Track signature validation
+  signature: { type: String },
+  isSignatureValid: { type: Boolean, default: false },
   status: { 
     type: String, 
     enum: ['pending', 'completed', 'expired'],
@@ -68,19 +66,26 @@ const WebhookSchema = new Schema<IWebhook>({
   },
   expiresAt: { 
     type: Date, 
-    default: () => new Date(Date.now() + 24 * 60 * 60 * 1000) // 24 hours
+    default: () => new Date(Date.now() + 24 * 60 * 60 * 1000) // 24 hours for pending/expired
   }
 }, {
   timestamps: true
 });
 
-// TTL Index: MongoDB automatically deletes documents when expiresAt is reached
-WebhookSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+// Partial TTL Index: Only auto-delete pending/expired webhooks after 24h; preserve completed audit records
+WebhookSchema.index(
+  { expiresAt: 1 },
+  {
+    expireAfterSeconds: 0,
+    partialFilterExpression: { status: { $in: ['pending', 'expired'] } }
+  }
+);
 
-// Index for fast lookup by description
+// Unique sparse index on transaction reference to prevent duplicate webhook insertion race conditions
+WebhookSchema.index({ 'data.reference': 1 }, { unique: true, sparse: true });
+
+// Index for fast lookup by description & orderCode
 WebhookSchema.index({ 'data.description': 1 });
-
-// Index for fast lookup by orderCode
 WebhookSchema.index({ 'data.orderCode': 1 });
 
 export default mongoose.models.Webhook || mongoose.model<IWebhook>('Webhook', WebhookSchema);

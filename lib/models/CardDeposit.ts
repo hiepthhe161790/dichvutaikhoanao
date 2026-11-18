@@ -71,6 +71,9 @@ const CardDepositSchema: Schema = new Schema({
   }
 }, { timestamps: true });
 
+// Unique index on cardType + serial to prevent race condition duplicate submissions
+CardDepositSchema.index({ cardType: 1, serial: 1 }, { unique: true });
+
 // Indexes for fast queries
 CardDepositSchema.index({ userId: 1, createdAt: -1 });
 CardDepositSchema.index({ status: 1, createdAt: -1 });

@@ -33,6 +33,12 @@ export default function LoginClient() {
             const timer = setTimeout(() => setSuccess(false), 5000);
             return () => clearTimeout(timer);
         }
+        if (searchParams.get("reset") === "true") {
+            setSuccessMsg("Đặt lại mật khẩu thành công! Vui lòng đăng nhập bằng mật khẩu mới.");
+            setSuccess(true);
+            const timer = setTimeout(() => setSuccess(false), 5000);
+            return () => clearTimeout(timer);
+        }
     }, [searchParams]);
 
     // Don't render interactive form until client is ready
@@ -176,7 +182,7 @@ export default function LoginClient() {
                                             value={formData.emailOrPhone}
                                             onChange={handleChange}
                                             className="w-full px-4 py-3 border border-gray-300 dark:border-slate-600 rounded-lg dark:bg-slate-800 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition"
-                                            placeholder="user@example.com hoặc 0912345678"
+                                            placeholder="email@gmail.com hoặc 0912345678"
                                             disabled={loading}
                                         />
                                     </div>

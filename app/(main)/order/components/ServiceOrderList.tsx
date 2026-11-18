@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { serviceOrderAPI, ServiceOrder } from "@/lib/service-order-client";
 import { 
   ClockIcon, 
@@ -73,6 +74,7 @@ const platformLabels: Record<string, string> = {
 };
 
 export default function ServiceOrderList() {
+  const router = useRouter();
   const [orders, setOrders] = useState<ServiceOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -227,6 +229,7 @@ export default function ServiceOrderList() {
                   <SelectItem value="completed">Hoàn thành</SelectItem>
                   <SelectItem value="cancelled">Đã hủy</SelectItem>
                   <SelectItem value="failed">Thất bại</SelectItem>
+                  <SelectItem value="refunded">Đã hoàn tiền</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -298,7 +301,8 @@ export default function ServiceOrderList() {
       {/* Orders List */}
       <div className="grid gap-4">
         {orders.map((order, index) => {
-          const StatusIcon = statusConfig[order.status].icon;
+          const currentStatus = statusConfig[order.status as keyof typeof statusConfig] || statusConfig.pending;
+          const StatusIcon = currentStatus.icon;
           const totalQuantity = order.productLinks.reduce((sum, link) => sum + Number(link.quantity), 0);
 
           return (
@@ -322,11 +326,11 @@ export default function ServiceOrderList() {
                           {platformLabels[order.platform] || order.platform}
                         </Badge>
                         <Badge 
-                          className={`${statusConfig[order.status].color} border px-3 py-1 flex items-center gap-1.5`}
+                          className={`${currentStatus.color} border px-3 py-1 flex items-center gap-1.5`}
                         >
-                          <span className={`w-2 h-2 rounded-full ${statusConfig[order.status].dotColor}`}></span>
+                          <span className={`w-2 h-2 rounded-full ${currentStatus.dotColor}`}></span>
                           <StatusIcon className="w-3.5 h-3.5" />
-                          {statusConfig[order.status].label}
+                          {currentStatus.label}
                         </Badge>
                       </div>
                     </div>
@@ -398,7 +402,7 @@ export default function ServiceOrderList() {
                       variant="default"
                       className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white shadow-lg hover:shadow-xl transition-all"
                       onClick={() => {
-                        window.location.href = `/order/${order._id}`;
+                        router.push(`/order/${order._id}`);
                       }}
                     >
                       <EyeIcon className="w-4 h-4 mr-2" />
@@ -445,16 +449,3 @@ export default function ServiceOrderList() {
     </div>
   );
 }
-
-<style jsx global>{`
-  @keyframes fadeIn {
-    from {
-      opacity: 0;
-      transform: translateY(10px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-`}</style>

@@ -1,15 +1,7 @@
-/**
- * Generic API Engine
- * 
- * Core của module tích hợp API ngoài.
- * Đọc cấu hình từ DB, thực thi request, parse response — không biết provider là ai.
- * 
- * Mở rộng: không sửa file này, chỉ thêm parser/auth mới vào registry.
- */
-
 import axios, { AxiosError } from 'axios';
 import { getAuthBuilder } from './auth';
 import { getParser } from './parsers';
+import { decrypt } from '@/lib/crypto';
 import type {
   IProviderConfig,
   RequestConfig,
@@ -20,11 +12,10 @@ import type {
   ParsedAccount,
 } from './types';
 
-// Helper to extract nested properties using dot notation (e.g. "result.data.items")
 function getNestedValue(obj: any, path: string | undefined): any {
   if (!obj || !path) return undefined;
   if (!path.includes('.')) return obj[path];
-  
+
   const parts = path.split('.');
   let current = obj;
   for (const part of parts) {
@@ -34,14 +25,70 @@ function getNestedValue(obj: any, path: string | undefined): any {
   return current;
 }
 
+/**
+ * SSRF Guard: Blocks non-HTTP(S) schemes and private/loopback/link-local/metadata hostnames & IPs
+ */
+export function validateSafeExternalUrl(rawUrl: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error('Invalid external provider URL');
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('Only HTTP/HTTPS protocols are allowed for external providers');
+  }
+
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+
+  if (
+    hostname === 'localhost' ||
+    hostname === '0.0.0.0' ||
+    hostname === '::1' ||
+    hostname.endsWith('.local') ||
+    hostname.endsWith('.internal') ||
+    hostname === 'metadata.google.internal'
+  ) {
+    throw new Error('Blocked internal or loopback hostname');
+  }
+
+  // Check IPv4 private / loopback / link-local ranges
+  const ipv4Match = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const [, a, b] = ipv4Match.map(Number);
+    if (
+      a === 10 ||
+      a === 127 ||
+      a === 0 ||
+      (a === 169 && b === 254) ||
+      (a === 192 && b === 168) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      throw new Error('Blocked private or link-local IPv4 address');
+    }
+  }
+
+  // Check IPv6 loopback / unique-local / link-local
+  if (
+    hostname.startsWith('fe80:') ||
+    hostname.startsWith('fc00:') ||
+    hostname.startsWith('fd00:') ||
+    hostname.startsWith('::ffff:127.') ||
+    hostname.startsWith('::ffff:10.') ||
+    hostname.startsWith('::ffff:192.168.') ||
+    hostname.startsWith('::ffff:169.254.')
+  ) {
+    throw new Error('Blocked private or link-local IPv6 address');
+  }
+
+  return parsed.toString();
+}
+
 export class GenericApiEngine {
   private readonly TIMEOUT_MS = 15_000;
 
-  // ─── Public API ────────────────────────────────────────────────────────────
-
-  /**
-   * Test kết nối tới provider, lấy số dư nếu có endpoint getProfile.
-   */
   async testConnection(provider: IProviderConfig): Promise<TestConnectionResult> {
     const start = Date.now();
     const endpoint = provider.endpoints.getProfile;
@@ -54,8 +101,6 @@ export class GenericApiEngine {
       const config = this.buildRequest(provider, 'GET', this.buildUrl(provider, endpoint));
       const response = await axios(config);
       const latencyMs = Date.now() - start;
-
-      // Thử extract balance từ response
       const balance = this.extractBalance(response.data);
 
       return { ok: true, balance, latencyMs, rawResponse: response.data };
@@ -68,9 +113,6 @@ export class GenericApiEngine {
     }
   }
 
-  /**
-   * Lấy danh sách sản phẩm từ provider (để admin mapping).
-   */
   async fetchProductList(provider: IProviderConfig): Promise<ExternalProduct[]> {
     const endpoint = provider.endpoints.getProducts;
     if (!endpoint) {
@@ -80,12 +122,9 @@ export class GenericApiEngine {
     const config = this.buildRequest(provider, 'GET', this.buildUrl(provider, endpoint));
     const response = await axios(config);
 
-    return this.normalizeProductList(response.data, provider);
+    return this.normalizeProductList(response.data);
   }
 
-  /**
-   * Lấy chi tiết 1 sản phẩm.
-   */
   async fetchProductDetail(
     provider: IProviderConfig,
     externalProductId: string
@@ -102,10 +141,6 @@ export class GenericApiEngine {
     return { id: externalProductId, name: 'Unknown', raw: response.data };
   }
 
-  /**
-   * ★ Mua hàng từ provider.
-   * Đây là method core — tất cả logic parse đều qua đây.
-   */
   async buyProduct(
     provider: IProviderConfig,
     externalProductId: string,
@@ -118,17 +153,31 @@ export class GenericApiEngine {
     }
 
     const { buyConfig, responseMap } = provider;
-    const url = this.buildUrl(provider, endpoint);
 
-    // Build body/params cho request mua hàng
-    const purchaseParams: Record<string, string> = {
-      [buyConfig.productIdParam]: externalProductId,
-      [buyConfig.quantityParam]: String(quantity),
-      ...buyConfig.extraBodyParams,
-    };
-    if (coupon && buyConfig.couponParam) {
-      purchaseParams[buyConfig.couponParam] = coupon;
+    let url: string;
+    try {
+      url = this.buildUrl(provider, endpoint);
+    } catch (urlErr: any) {
+      return { success: false, accounts: [], error: urlErr.message };
     }
+
+    const purchaseParams: Record<string, string> = {
+      ...(buyConfig.extraBodyParams || {}),
+    };
+
+    if (
+      typeof coupon === 'string' &&
+      /^[a-zA-Z0-9_-]{1,64}$/.test(coupon.trim()) &&
+      buyConfig.couponParam &&
+      buyConfig.couponParam !== buyConfig.productIdParam &&
+      buyConfig.couponParam !== buyConfig.quantityParam
+    ) {
+      purchaseParams[buyConfig.couponParam] = coupon.trim();
+    }
+
+    // Core parameters always take precedence and cannot be overwritten by extraBodyParams or coupon
+    purchaseParams[buyConfig.productIdParam] = String(externalProductId);
+    purchaseParams[buyConfig.quantityParam] = String(quantity);
 
     try {
       const config = this.buildRequest(
@@ -139,14 +188,9 @@ export class GenericApiEngine {
         buyConfig.method === 'GET' ? purchaseParams : undefined
       );
 
-      console.log(`\n========== GỬI REQUEST LÊN API NGOÀI ==========`);
-      console.log(JSON.stringify(config, null, 2));
-      console.log(`=================================================\n`);
-
       const response = await axios(config);
       const raw = response.data;
 
-      // Kiểm tra thành công theo config (hỗ trợ nested successField)
       const successVal = getNestedValue(raw, responseMap.successField);
       const isSuccess =
         successVal === responseMap.successValue ||
@@ -159,33 +203,35 @@ export class GenericApiEngine {
         return { success: false, accounts: [], error: errMsg, rawResponse: raw };
       }
 
-      // Lấy data array (hỗ trợ nested dataField)
       const targetData = getNestedValue(raw, responseMap.dataField);
       const rawItems: unknown[] = Array.isArray(targetData) ? targetData : [];
 
-      // Parse accounts dùng đúng parser theo config
       const parser = getParser(responseMap.itemFormat);
       const accounts: ParsedAccount[] = parser.parse(rawItems, responseMap.itemFields);
 
-      // Hỗ trợ nested transIdField
       const transIdVal = getNestedValue(raw, responseMap.transIdField);
       const transId = transIdVal ? String(transIdVal) : undefined;
 
       return { success: true, accounts, transId, rawResponse: raw };
     } catch (error: any) {
       const rawErrorResponse = error.response?.data;
+      const status = error.response?.status;
+      const isTimeoutOrNetworkError =
+        error?.code === 'ECONNABORTED' ||
+        error?.code === 'ETIMEDOUT' ||
+        error?.code === 'ECONNRESET' ||
+        (typeof status === 'number' && status >= 502 && status <= 504);
+
       return {
         success: false,
         accounts: [],
         error: this.extractErrorMessage(error),
         rawResponse: rawErrorResponse,
+        isTimeoutOrNetworkError,
       };
     }
   }
 
-  /**
-   * Tra cứu trạng thái đơn hàng đã mua.
-   */
   async fetchOrder(
     provider: IProviderConfig,
     externalOrderId: string
@@ -202,13 +248,6 @@ export class GenericApiEngine {
     return { id: externalOrderId, status: 'unknown', raw: response.data };
   }
 
-  // ─── Private Helpers ───────────────────────────────────────────────────────
-
-  /**
-   * Build URL từ endpoint template.
-   * Thay thế {placeholder} bằng giá trị thực.
-   * VD: "/product.php?product={productId}" → "/product.php?product=3"
-   */
   private buildUrl(
     provider: IProviderConfig,
     endpointTemplate: string,
@@ -216,27 +255,22 @@ export class GenericApiEngine {
   ): string {
     let endpoint = endpointTemplate;
 
-    // Thay thế template variables
     for (const [key, value] of Object.entries(templateVars)) {
       endpoint = endpoint.replace(`{${key}}`, encodeURIComponent(value));
     }
 
-    // Ghép base URL
     const base = provider.baseUrl.replace(/\/$/, '');
     const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-    return `${base}${path}`;
+    return validateSafeExternalUrl(`${base}${path}`);
   }
 
-  /**
-   * Build request config đầy đủ với auth được áp dụng.
-   */
   private buildRequest(
     provider: IProviderConfig,
     method: 'GET' | 'POST',
     url: string,
     body?: Record<string, unknown>,
     extraParams?: Record<string, string>
-  ): RequestConfig & { timeout: number } {
+  ): RequestConfig & { timeout: number; maxRedirects: number } {
     const baseConfig: RequestConfig = {
       url,
       method,
@@ -245,17 +279,8 @@ export class GenericApiEngine {
       data: body,
     };
 
-    // Giải mã API Key
-    let decryptedAuthValue = provider.authValue;
-    try {
-      // Import động để không bị vòng lặp phụ thuộc nếu có
-      const { decrypt } = require('@/lib/crypto');
-      decryptedAuthValue = decrypt(provider.authValue);
-    } catch (err) {
-      console.warn(`[WARNING] Không thể giải mã authValue cho provider ${provider.name}. Có thể do key cũ dạng plaintext.`);
-    }
+    const decryptedAuthValue = decrypt(provider.authValue);
 
-    // Áp dụng authentication
     const authBuilder = getAuthBuilder(provider.authType);
     const configWithAuth = authBuilder.apply(
       provider.authParamName,
@@ -263,25 +288,19 @@ export class GenericApiEngine {
       baseConfig
     );
 
-    return { ...configWithAuth, timeout: this.TIMEOUT_MS };
+    return { ...configWithAuth, timeout: this.TIMEOUT_MS, maxRedirects: 0 };
   }
 
-  /**
-   * Cố gắng extract số dư từ response profile của provider.
-   * Hỗ trợ nhiều field name phổ biến.
-   */
   private extractBalance(data: unknown): number | undefined {
     if (typeof data !== 'object' || data === null) return undefined;
     const obj = data as Record<string, unknown>;
 
-    // Thử các field name phổ biến
     const balanceFields = ['balance', 'money', 'credit', 'wallet', 'so_du', 'cash'];
     for (const field of balanceFields) {
       if (obj[field] !== undefined) {
         const val = Number(obj[field]);
         if (!isNaN(val)) return val;
       }
-      // Nested: { data: { balance: ... } }
       if (obj.data && typeof obj.data === 'object') {
         const nested = (obj.data as Record<string, unknown>)[field];
         if (nested !== undefined) {
@@ -293,19 +312,11 @@ export class GenericApiEngine {
     return undefined;
   }
 
-  /**
-   * Normalize danh sách sản phẩm từ nhiều format provider khác nhau.
-   */
-  private normalizeProductList(
-    data: unknown,
-    provider: IProviderConfig
-  ): ExternalProduct[] {
-    // Nếu là array trực tiếp
+  private normalizeProductList(data: unknown): ExternalProduct[] {
     if (Array.isArray(data)) {
       return this.mapProductArray(data);
     }
 
-    // Nếu có wrapper { data: [...] } hoặc { products: [...] }
     if (typeof data === 'object' && data !== null) {
       const obj = data as Record<string, unknown>;
       const arr = obj.data || obj.products || obj.items || obj.result;
@@ -313,7 +324,6 @@ export class GenericApiEngine {
         return this.mapProductArray(arr);
       }
 
-      // Nếu data là object dạng { categories: [{ products: [...] }] }
       const categories = obj.categories || obj.danh_muc;
       if (Array.isArray(categories)) {
         const products: ExternalProduct[] = [];
@@ -348,9 +358,6 @@ export class GenericApiEngine {
       });
   }
 
-  /**
-   * Extract error message từ axios error hoặc generic Error.
-   */
   private extractErrorMessage(error: unknown): string {
     if (error instanceof AxiosError) {
       const serverMsg =
@@ -366,5 +373,4 @@ export class GenericApiEngine {
   }
 }
 
-// Singleton instance dùng chung
 export const apiEngine = new GenericApiEngine();

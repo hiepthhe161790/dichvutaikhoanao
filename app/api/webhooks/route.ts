@@ -1,9 +1,9 @@
-
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Webhook from '@/lib/models/Webhook';
 import Invoice from '@/lib/models/Invoice';
 import User from '@/lib/models/User';
+import Transaction from '@/lib/models/Transaction';
 import crypto from 'crypto';
 import { webhookLimiter, getClientIP } from '@/lib/rate-limiter';
 import { calculateBonusPercentage } from '@/lib/utils/bonus-utils';
@@ -11,13 +11,11 @@ import { redis, isRedisEnabled } from '@/lib/redis';
 import { sendTelegramAlert } from '@/lib/notifications/telegram';
 import { logAction } from '@/lib/utils/logger';
 
-
-
 interface WebhookRequestData {
   code?: string;
   desc?: string;
   success?: boolean;
-  signature?: string; // Add signature at root level
+  signature?: string;
   data: {
     accountNumber: string;
     amount: number;
@@ -31,54 +29,65 @@ interface WebhookRequestData {
     counterAccountNumber?: string;
     virtualAccountName?: string;
     currency?: string;
-    orderCode?: string | number; // Support both string and number for int64
+    orderCode?: string | number;
     paymentLinkId?: string;
     code?: string;
     desc?: string;
   };
 }
 
-// Verify PayOS webhook signature
-// PayOS requires ALL keys in data object sorted alphabetically
+function escapeRegex(input: string): string {
+  return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function formatSignatureValue(val: unknown): string {
+  if (val === null || val === undefined || val === 'null' || val === 'undefined') {
+    return '';
+  }
+  if (typeof val === 'object') {
+    return JSON.stringify(val);
+  }
+  return String(val);
+}
+
+// Verify PayOS webhook signature using HMAC-SHA256 and constant-time comparison
 function verifyWebhookSignature(webhookData: WebhookRequestData): boolean {
   try {
     const checksumKey = process.env.PAYOS_CHECKSUM_KEY;
     if (!checksumKey) {
-      console.warn('[Webhook] PAYOS_CHECKSUM_KEY not configured');
+      console.error('[Webhook] PAYOS_CHECKSUM_KEY is not configured');
       return false;
     }
 
-    const signature = webhookData.signature;
-    if (!signature) {
-      console.warn('[Webhook] No signature provided');
+    const signature = webhookData?.signature;
+    if (!signature || typeof signature !== 'string') {
+      console.warn('[Webhook] Missing or invalid signature field');
       return false;
     }
 
-    // Sort ALL keys in data object alphabetically (required by PayOS docs)
+    if (!webhookData.data || typeof webhookData.data !== 'object') {
+      return false;
+    }
+
     const dataObj = webhookData.data as Record<string, unknown>;
     const sortedKeys = Object.keys(dataObj).sort();
     const dataString = sortedKeys
-      .map((key) => `${key}=${dataObj[key] ?? ''}`)
+      .map((key) => `${key}=${formatSignatureValue(dataObj[key])}`)
       .join('&');
 
-    console.log('[Webhook] Signature dataString:', dataString);
-
-    // Calculate expected signature
     const expectedSignature = crypto
       .createHmac('sha256', checksumKey)
       .update(dataString)
       .digest('hex');
 
-    const isValid = signature === expectedSignature;
-    if (!isValid) {
-      console.warn('[Webhook] Signature mismatch!', {
-        received: signature.substring(0, 16) + '...',
-        expected: expectedSignature.substring(0, 16) + '...',
-        dataString,
-      });
+    const sigBuffer = Buffer.from(signature, 'utf8');
+    const expectedBuffer = Buffer.from(expectedSignature, 'utf8');
+
+    if (sigBuffer.byteLength !== expectedBuffer.byteLength) {
+      return false;
     }
 
-    return isValid;
+    return crypto.timingSafeEqual(sigBuffer, expectedBuffer);
   } catch (error) {
     console.error('[Webhook] Signature verification error:', error);
     return false;
@@ -89,46 +98,73 @@ export async function OPTIONS(): Promise<NextResponse> {
   return new NextResponse(null, {
     status: 204,
     headers: {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'POST, OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type',
     },
   });
 }
 
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
+    const userId = req.headers.get('x-user-id');
+    const userRole = req.headers.get('x-user-role');
+
+    if (!userId) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
     await connectDB();
 
     const { searchParams } = new URL(req.url);
-    const description: string | null = searchParams.get('description');
-    const amount: string | null = searchParams.get('amount');
-    const orderCode: string | null = searchParams.get('orderCode');
-    const page: string | null = searchParams.get('page');
-    const limitParam: string | null = searchParams.get('limit');
+    const orderCode = searchParams.get('orderCode');
+    const description = searchParams.get('description');
+    const amount = searchParams.get('amount');
+    const page = searchParams.get('page');
+    const limitParam = searchParams.get('limit');
 
-    let query: any = {};
-    let limit: number = 10;
-    let skip: number = 0;
+    // 1. User polling payment status by orderCode
+    if (orderCode) {
+      const orderCodeNum = Number(orderCode);
+      if (!Number.isSafeInteger(orderCodeNum) || orderCodeNum <= 0) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid orderCode' },
+          { status: 400 }
+        );
+      }
 
-    // If description and amount provided, search for specific transaction (VietQR)
-    if (description && amount) {
-      query = {
-        'data.description': { $regex: description, $options: "i" },
-        'data.amount': parseInt(amount)
-      };
-      limit = 5;
-    }
-    // If orderCode provided, check Redis cache first
-    else if (orderCode) {
+      const invoice = await Invoice.findOne({ orderCode: orderCodeNum }).lean<{ userId?: string; status?: string }>();
+      if (!invoice) {
+        return NextResponse.json(
+          { success: false, error: 'Invoice not found' },
+          { status: 404 }
+        );
+      }
+
+      if (invoice.userId !== userId && userRole !== 'admin') {
+        return NextResponse.json(
+          { success: false, error: 'Forbidden' },
+          { status: 403 }
+        );
+      }
+
+      if (invoice.status === 'completed') {
+        return NextResponse.json({
+          success: true,
+          data: 'done',
+        });
+      }
+
       if (isRedisEnabled && redis) {
         try {
-          const cachedStatus = await redis.get<string>(`payment-status:${orderCode}`);
+          const cachedStatus = await redis.get<string>(`payment-status:${orderCodeNum}`);
           if (cachedStatus === 'done') {
             return NextResponse.json({
               success: true,
-              data: "done",
-              webhooks: []
+              data: 'done',
             });
           }
         } catch (redisError) {
@@ -136,262 +172,300 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         }
       }
 
-      query = {
-        'data.orderCode': parseInt(orderCode)
-      };
-      limit = 1;
-    }
-    else {
-      // Handle pagination for list view
-      const pageNum = page ? parseInt(page) : 1;
-      const limitNum = limitParam ? parseInt(limitParam) : 10;
-      limit = Math.min(limitNum, 100);
-      skip = (pageNum - 1) * limit;
+      return NextResponse.json({
+        success: true,
+        data: 'none',
+      });
     }
 
-    const webhooks = await Webhook.find(query)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean();
+    // 2. Listing or searching raw webhooks is restricted to Admin only
+    if (userRole !== 'admin') {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden - Admin access required' },
+        { status: 403 }
+      );
+    }
 
-    // If searching for specific transaction, return simplified response
-    if ((description && amount) || orderCode) {
-      if (webhooks.length > 0) {
-        const status = "done";
-        
-        return NextResponse.json({
-          success: true,
-          data: "done",
-          webhooks: webhooks
-        });
-      } else {
-        return NextResponse.json({
-          success: true,
-          data: "none"
-        });
+    let query: Record<string, unknown> = {};
+    const pageNum = Math.max(1, parseInt(page || '1', 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(limitParam || '10', 10) || 10));
+    const skip = (pageNum - 1) * limit;
+
+    if (description && amount) {
+      const parsedAmount = parseInt(amount, 10);
+      if (!Number.isNaN(parsedAmount)) {
+        query = {
+          'data.description': { $regex: escapeRegex(description), $options: 'i' },
+          'data.amount': parsedAmount,
+        };
       }
     }
 
-    // Regular list response with pagination info
-    const total = await Webhook.countDocuments(query);
+    const [webhooks, total] = await Promise.all([
+      Webhook.find(query)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      Webhook.countDocuments(query),
+    ]);
+
     return NextResponse.json({
       success: true,
       data: webhooks,
       pagination: {
-        page: page ? parseInt(page) : 1,
+        page: pageNum,
         limit,
         total,
-        pages: Math.ceil(total / limit)
-      }
+        pages: Math.ceil(total / limit),
+      },
     });
   } catch (error) {
-    return NextResponse.json({
-      success: false,
-      error: (error as Error).message
-    }, { status: 500 });
+    console.error('[Webhook GET] Error:', error);
+    return NextResponse.json(
+      { success: false, error: 'Internal server error' },
+      { status: 500 }
+    );
   }
 }
+
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
 
-    // Rate limit check
-    const clientIP = getClientIP(req);
-    const limitKey = `webhook-${clientIP}`;
-
-    const isAllowed = await webhookLimiter.isAllowed(limitKey);
-    if (!isAllowed) {
-      const resetTime = Math.ceil(((await webhookLimiter.getResetTime(limitKey)) - Date.now()) / 1000);
-      return NextResponse.json(
-        { 
-          success: false,
-          error: 'Webhook rate limit exceeded'
-        },
-        { 
-          status: 429,
-          headers: { 'Retry-After': resetTime.toString() }
-        }
-      );
-    }
-
     const webhookData: WebhookRequestData = await req.json();
 
-    console.log('[Webhook] Received payload:', JSON.stringify({
-      code: webhookData.code,
-      desc: webhookData.desc,
-      success: webhookData.success,
-      hasSignature: !!webhookData.signature,
-      orderCode: webhookData.data?.orderCode,
-      amount: webhookData.data?.amount,
-    }));
-
-    // Verify webhook signature FIRST (PayOS confirmation is also signed correctly)
+    // 1. Verify webhook HMAC signature FIRST
     const isSignatureValid = verifyWebhookSignature(webhookData);
 
-    // If signature is invalid, log warning but still return 200 to prevent PayOS
-    // from marking our webhook URL as broken. Just skip processing.
     if (!isSignatureValid) {
-      console.warn('[Webhook] Invalid signature - skipping processing but returning 200');
+      // Rate limit invalid signature attempts per IP to mitigate abuse without blocking legitimate PayOS bursts
+      const clientIP = getClientIP(req);
+      const limitKey = `webhook-invalid-${clientIP}`;
+      const isAllowed = await webhookLimiter.isAllowed(limitKey);
+      if (!isAllowed) {
+        return NextResponse.json(
+          { success: false, error: 'Too many invalid webhook requests' },
+          { status: 429 }
+        );
+      }
+
+      console.warn('[Webhook] Invalid signature - skipping processing');
       return NextResponse.json({
         success: true,
-        message: 'Webhook received'
+        message: 'Webhook received',
       });
     }
 
-    // Detect PayOS confirmation/test request:
-    // PayOS sends a test ping with orderCode=123456789 and amount=2000 when verifying the URL,
-    // OR with description containing "VQRIO" pattern. We check by orderCode being the test value.
-    const isTestRequest =
-      !webhookData.data ||
-      webhookData.data.orderCode === 123456789 ||
-      (typeof webhookData.data.description === 'string' &&
-        /xac thuc|xác thực|confirm|test|webhook|VQRIO/i.test(webhookData.data.description));
+    // 2. Check if this orderCode belongs to a real invoice in our database
+    const rawOrderCode = webhookData.data?.orderCode;
+    const orderCodeNum =
+      rawOrderCode !== undefined && rawOrderCode !== null
+        ? Number(rawOrderCode)
+        : NaN;
 
-    if (isTestRequest) {
-      console.log('[Webhook] Received webhook confirmation/test request. Approving automatically.');
-      return NextResponse.json({
-        success: true,
-        message: 'Webhook URL confirmed successfully'
-      });
+    const existingInvoice =
+      Number.isSafeInteger(orderCodeNum) && orderCodeNum > 0
+        ? await Invoice.findOne({ orderCode: orderCodeNum }).lean<{ amount: number; status?: string }>()
+        : null;
+
+    // 3. Only treat as PayOS confirmation/test ping if it does NOT match any real invoice in DB
+    if (!existingInvoice) {
+      const isTestPing =
+        !webhookData.data ||
+        orderCodeNum === 123 ||
+        orderCodeNum === 123456789 ||
+        (typeof webhookData.data.description === 'string' &&
+          /xac thuc|xác thực|confirm|test|webhook/i.test(webhookData.data.description));
+
+      if (isTestPing) {
+        console.log('[Webhook] PayOS test/confirmation ping verified.');
+        return NextResponse.json({
+          success: true,
+          message: 'Webhook URL confirmed successfully',
+        });
+      }
     }
 
+    // 4. Deduplicate webhook by reference
+    if (webhookData.data?.reference) {
+      const duplicateWebhook = await Webhook.findOne({
+        'data.reference': webhookData.data.reference,
+      }).lean();
 
-    // Check if webhook already exists (prevent duplicates)
-    const existingWebhook = await Webhook.findOne({
-      'data.reference': webhookData.data.reference,
-      'data.amount': webhookData.data.amount
-    });
-
-    if (existingWebhook) {
-      return NextResponse.json({
-        success: true,
-        message: "Webhook already exists",
-        data: existingWebhook
-      });
+      if (duplicateWebhook) {
+        return NextResponse.json({
+          success: true,
+          message: 'Webhook already processed',
+        });
+      }
     }
 
-    // Create webhook document with signature at root level
-    const webhook = new Webhook({
-      code: webhookData.code || '00',
-      desc: webhookData.desc || 'success',
-      success: webhookData.success !== undefined ? webhookData.success : true,
-      data: webhookData.data, // Store the data object from PayOS
-      signature: webhookData.signature, // Move signature to root level
-      // Track signature validity (for monitoring/debugging)
-      isSignatureValid: isSignatureValid,
-    });
+    // 5. Persist webhook log (handle unique index race gracefully)
+    let savedWebhook;
+    try {
+      const webhookDoc = new Webhook({
+        code: webhookData.code || '00',
+        desc: webhookData.desc || 'success',
+        success: webhookData.success !== undefined ? webhookData.success : true,
+        data: webhookData.data,
+        signature: webhookData.signature,
+        isSignatureValid: true,
+      });
+      savedWebhook = await webhookDoc.save();
+    } catch (saveErr: any) {
+      if (saveErr?.code === 11000) {
+        return NextResponse.json({
+          success: true,
+          message: 'Webhook already processed concurrently',
+        });
+      }
+      throw saveErr;
+    }
 
-    const savedWebhook = await webhook.save();
+    const isPaymentSuccessful =
+      (webhookData.code === '00' || webhookData.code === '0') &&
+      webhookData.success !== false;
 
-    // Check if payment was successful (code "00" or success true)
-    const isPaymentSuccessful = (webhookData.code === '00' || webhookData.code === '0') && 
-                               (webhookData.success !== false);
-
-    if (isPaymentSuccessful && webhookData.data.orderCode) {
-      
+    if (isPaymentSuccessful && existingInvoice) {
       try {
-        const orderCode = parseInt(webhookData.data.orderCode.toString());
-        
-        // 1. Find and update invoice
-        const invoice = await Invoice.findOne({ orderCode });
-        if (invoice && invoice.status === 'pending') {
-          // Verify paid amount matches invoice amount!
-          if (webhookData.data.amount !== invoice.amount) {
-            console.error(`[Webhook] Paid amount mismatch! Webhook amount: ${webhookData.data.amount}, Invoice amount: ${invoice.amount}`);
-            
-            // Update invoice status to failed due to mismatch
-            invoice.status = 'failed';
-            await invoice.save();
-            
-            await Webhook.findByIdAndUpdate(savedWebhook._id, { 
-              status: 'expired',
-              updatedAt: new Date()
-            });
-            
-            return NextResponse.json({
-              success: false,
-              error: "Payment amount mismatch"
-            }, { status: 400 });
-          }
+        // Verify paid amount matches invoice amount
+        if (webhookData.data.amount !== existingInvoice.amount) {
+          console.error(
+            `[Webhook] Paid amount mismatch for orderCode ${orderCodeNum}: paid=${webhookData.data.amount}, expected=${existingInvoice.amount}`
+          );
 
-          invoice.status = 'completed';
-          invoice.paymentDate = new Date();
-          await invoice.save();
-          
-          // 2. Update user balance and totalSpent
-          const user = await User.findById(invoice.userId);
-          if (user) {
-            user.balance += invoice.totalAmount; // Add total amount (amount + bonus)
-            user.totalSpent += invoice.amount; // Add only the payment amount to totalSpent
-            // Only auto-assign bonusPercentage if admin hasn't manually set it yet
-            if (!user.bonusPercentage || user.bonusPercentage === 0) {
-              user.bonusPercentage = calculateBonusPercentage(invoice.amount);
+          await Invoice.findOneAndUpdate(
+            { orderCode: orderCodeNum, status: 'pending' },
+            { $set: { status: 'failed' } }
+          );
+
+          await Webhook.findByIdAndUpdate(savedWebhook._id, {
+            $set: { status: 'expired', updatedAt: new Date() },
+          });
+
+          (async () => {
+            await sendTelegramAlert(
+              `<b>⚠️ Cảnh báo lệch số tiền nạp PayOS</b>\n` +
+                `• <b>Mã hóa đơn:</b> <code>${orderCodeNum}</code>\n` +
+                `• <b>Số tiền hóa đơn:</b> ${existingInvoice.amount.toLocaleString('vi-VN')} VNĐ\n` +
+                `• <b>Số tiền thực chuyển:</b> ${Number(webhookData.data.amount || 0).toLocaleString('vi-VN')} VNĐ\n` +
+                `• <b>Mã tham chiếu:</b> <code>${webhookData.data.reference || 'N/A'}</code>`
+            );
+          })();
+
+          return NextResponse.json({
+            success: false,
+            message: 'Payment amount mismatch recorded',
+          });
+        }
+
+        // ATOMIC UPDATE: Transition invoice from 'pending' -> 'completed' once and only once
+        const updatedInvoice = await Invoice.findOneAndUpdate(
+          {
+            orderCode: orderCodeNum,
+            status: 'pending',
+            amount: webhookData.data.amount,
+          },
+          {
+            $set: { status: 'completed', paymentDate: new Date() },
+            $unset: { expiresAt: 1 },
+          },
+          { new: true }
+        );
+
+        if (updatedInvoice) {
+          // ATOMIC CREDIT: Increment user balance atomically
+          const updatedUser = await User.findByIdAndUpdate(
+            updatedInvoice.userId,
+            { $inc: { balance: updatedInvoice.totalAmount } },
+            { new: true }
+          );
+
+          if (updatedUser) {
+            const balanceAfter = updatedUser.balance;
+            const balanceBefore = balanceAfter - updatedInvoice.totalAmount;
+
+            // Update bonus tier if not manually set by admin
+            if (!updatedUser.bonusPercentage || updatedUser.bonusPercentage === 0) {
+              const computedBonus = calculateBonusPercentage(updatedInvoice.amount);
+              if (computedBonus > 0) {
+                await User.findByIdAndUpdate(updatedUser._id, {
+                  $set: { bonusPercentage: computedBonus },
+                });
+              }
             }
-            // Otherwise keep the admin-configured value
-            await user.save();
 
-            // Ghi audit log nạp tiền thành công qua webhook
+            // Record Transaction in Ledger
+            await Transaction.create({
+              userId: updatedUser._id,
+              type: 'deposit',
+              amount: updatedInvoice.totalAmount,
+              status: 'completed',
+              method: 'payos',
+              description: `Nạp tiền tự động PayOS #${updatedInvoice.orderCode} (Gốc: ${updatedInvoice.amount.toLocaleString('vi-VN')}đ, Thưởng: ${updatedInvoice.bonus.toLocaleString('vi-VN')}đ)`,
+              balanceBefore,
+              balanceAfter,
+            });
+
             await logAction({
               action: 'deposit_webhook',
-              actor: user._id.toString(),
+              actor: updatedUser._id.toString(),
               actorRole: 'customer',
               target: 'transaction',
-              targetId: invoice._id.toString(),
+              targetId: updatedInvoice._id.toString(),
               changes: [
-                { field: 'amount', oldValue: 0, newValue: invoice.amount },
-                { field: 'bonus', oldValue: 0, newValue: invoice.bonus },
-                { field: 'totalAmount', oldValue: 0, newValue: invoice.totalAmount }
+                { field: 'amount', oldValue: 0, newValue: updatedInvoice.amount },
+                { field: 'bonus', oldValue: 0, newValue: updatedInvoice.bonus },
+                { field: 'totalAmount', oldValue: 0, newValue: updatedInvoice.totalAmount },
+                { field: 'balance', oldValue: balanceBefore, newValue: balanceAfter },
               ],
-              status: 'success'
+              status: 'success',
             });
 
-            // Bắn thông báo Telegram Alert bất đồng bộ
             (async () => {
-              const telegramMessage = `<b>✅ Nạp tiền thành công (Tự động)</b>\n` +
-                `• <b>Người dùng:</b> ${user.fullName} (${user.email})\n` +
-                `• <b>Mã hóa đơn:</b> <code>${invoice.orderCode}</code>\n` +
-                `• <b>Số tiền nạp:</b> ${invoice.amount.toLocaleString('vi-VN')} VNĐ\n` +
-                `• <b>Tiền thưởng:</b> ${invoice.bonus.toLocaleString('vi-VN')} VNĐ\n` +
-                `• <b>Tổng nhận:</b> ${invoice.totalAmount.toLocaleString('vi-VN')} VNĐ`;
+              const telegramMessage =
+                `<b>✅ Nạp tiền thành công (Tự động)</b>\n` +
+                `• <b>Người dùng:</b> ${updatedUser.fullName} (${updatedUser.email})\n` +
+                `• <b>Mã hóa đơn:</b> <code>${updatedInvoice.orderCode}</code>\n` +
+                `• <b>Số tiền nạp:</b> ${updatedInvoice.amount.toLocaleString('vi-VN')} VNĐ\n` +
+                `• <b>Tiền thưởng:</b> ${updatedInvoice.bonus.toLocaleString('vi-VN')} VNĐ\n` +
+                `• <b>Tổng nhận:</b> ${updatedInvoice.totalAmount.toLocaleString('vi-VN')} VNĐ`;
               await sendTelegramAlert(telegramMessage);
             })();
           } else {
-            console.error(`[Webhook] User not found for invoice: ${invoice.userId}`);
+            console.error(`[Webhook] User not found for invoice: ${updatedInvoice.userId}`);
           }
-          
-          // 3. Update webhook status to completed
-          await Webhook.findByIdAndUpdate(savedWebhook._id, { 
-            status: 'completed',
-            updatedAt: new Date()
+
+          await Webhook.findByIdAndUpdate(savedWebhook._id, {
+            $set: { status: 'completed', updatedAt: new Date() },
+            $unset: { expiresAt: 1 },
           });
 
-          // Update Redis payment cache
           if (isRedisEnabled && redis) {
             try {
-              await redis.set(`payment-status:${orderCode}`, 'done', { ex: 3600 }); // cache for 1 hour
+              await redis.set(`payment-status:${orderCodeNum}`, 'done', { ex: 3600 });
             } catch (redisError) {
               console.error('[Webhook] Redis cache set error:', redisError);
             }
           }
         } else {
-          console.warn(`[Webhook] Invoice ${orderCode} not found or not in pending state`);
+          console.log(`[Webhook] Invoice ${orderCodeNum} was already processed.`);
         }
       } catch (updateError) {
-        console.error('[Webhook] Update database error:', updateError);
+        console.error('[Webhook] Database update error:', updateError);
       }
-    } else {
     }
 
     return NextResponse.json({
       success: true,
-      message: "Webhook received successfully",
-      data: savedWebhook
+      message: 'Webhook received successfully',
     });
   } catch (error) {
-    return NextResponse.json({
-      success: false,
-      error: (error as Error).message
-    }, { status: 500 });
+    console.error('[Webhook POST] Error:', error);
+    return NextResponse.json(
+      { success: false, error: 'Internal server error' },
+      { status: 500 }
+    );
   }
 }

@@ -1,8 +1,36 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import FAQ from '@/lib/models/FAQ';
 import { getTokenFromCookies } from '@/lib/auth';
-import jwt from 'jsonwebtoken';
+import { verifyToken } from '@/lib/jwt';
+
+function verifyAdminRequest(request: NextRequest) {
+  const token = getTokenFromCookies(request);
+  if (!token) {
+    return NextResponse.json(
+      { success: false, error: 'Unauthorized' },
+      { status: 401 }
+    );
+  }
+
+  const decoded = verifyToken(token);
+  if (!decoded) {
+    return NextResponse.json(
+      { success: false, error: 'Invalid token' },
+      { status: 401 }
+    );
+  }
+
+  if (decoded.role !== 'admin') {
+    return NextResponse.json(
+      { success: false, error: 'Forbidden - Admin access required' },
+      { status: 403 }
+    );
+  }
+
+  return null;
+}
 
 // PUT /api/admin/faq/[id] - Cập nhật FAQ
 export async function PUT(
@@ -10,7 +38,17 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authError = verifyAdminRequest(request);
+    if (authError) return authError;
+
     const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid FAQ ID' },
+        { status: 400 }
+      );
+    }
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -19,29 +57,10 @@ export async function PUT(
       );
     }
 
-    // Verify admin token
-    const token = getTokenFromCookies(request);
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    try {
-      jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    } catch (error) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
-      );
-    }
-
     const body = await request.json();
     const { question, answer, category, isActive, order } = body;
 
-    // Validate input
-    if (!question || !answer) {
+    if (typeof question !== 'string' || !question.trim() || typeof answer !== 'string' || !answer.trim()) {
       return NextResponse.json(
         { success: false, error: 'Question and answer are required' },
         { status: 400 }
@@ -53,9 +72,9 @@ export async function PUT(
       {
         question: question.trim(),
         answer: answer.trim(),
-        category: category || 'general',
-        isActive: isActive !== undefined ? isActive : true,
-        order: order || 0,
+        category: typeof category === 'string' && category.trim() ? category.trim() : 'general',
+        isActive: typeof isActive === 'boolean' ? isActive : true,
+        order: typeof order === 'number' && Number.isFinite(order) ? order : 0,
       },
       { new: true }
     );
@@ -87,7 +106,17 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authError = verifyAdminRequest(request);
+    if (authError) return authError;
+
     const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid FAQ ID' },
+        { status: 400 }
+      );
+    }
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -96,29 +125,35 @@ export async function PATCH(
       );
     }
 
-    // Verify admin token
-    const token = getTokenFromCookies(request);
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    try {
-      jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    } catch (error) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
-      );
-    }
-
     const body = await request.json();
+    const updateData: Record<string, unknown> = {};
+
+    if (typeof body.question === 'string' && body.question.trim()) {
+      updateData.question = body.question.trim();
+    }
+    if (typeof body.answer === 'string' && body.answer.trim()) {
+      updateData.answer = body.answer.trim();
+    }
+    if (typeof body.category === 'string' && body.category.trim()) {
+      updateData.category = body.category.trim();
+    }
+    if (typeof body.isActive === 'boolean') {
+      updateData.isActive = body.isActive;
+    }
+    if (typeof body.order === 'number' && Number.isFinite(body.order)) {
+      updateData.order = body.order;
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'No valid fields provided for update' },
+        { status: 400 }
+      );
+    }
 
     const updatedFaq = await FAQ.findByIdAndUpdate(
       id,
-      body,
+      { $set: updateData },
       { new: true }
     );
 
@@ -149,30 +184,22 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const authError = verifyAdminRequest(request);
+    if (authError) return authError;
+
     const { id } = await params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid FAQ ID' },
+        { status: 400 }
+      );
+    }
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
         { success: false, error: 'Database not available' },
         { status: 503 }
-      );
-    }
-
-    // Verify admin token
-    const token = getTokenFromCookies(request);
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    try {
-      jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    } catch (error) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
       );
     }
 

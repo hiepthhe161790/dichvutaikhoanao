@@ -240,10 +240,10 @@ export default function InvoicePage() {
         </div>
 
         {/* Filters */}
-        <div className="flex gap-2 mb-6">
+        <div className="flex flex-wrap gap-2 mb-6">
           <button
             onClick={() => handleStatusFilter('')}
-            className={`px-4 py-2 rounded-lg transition-colors ${
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
               statusFilter === ''
                 ? 'bg-blue-600 text-white'
                 : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
@@ -253,7 +253,7 @@ export default function InvoicePage() {
           </button>
           <button
             onClick={() => handleStatusFilter('pending')}
-            className={`px-4 py-2 rounded-lg transition-colors ${
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
               statusFilter === 'pending'
                 ? 'bg-yellow-600 text-white'
                 : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
@@ -263,7 +263,7 @@ export default function InvoicePage() {
           </button>
           <button
             onClick={() => handleStatusFilter('completed')}
-            className={`px-4 py-2 rounded-lg transition-colors ${
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
               statusFilter === 'completed'
                 ? 'bg-green-600 text-white'
                 : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
@@ -273,13 +273,23 @@ export default function InvoicePage() {
           </button>
           <button
             onClick={() => handleStatusFilter('failed')}
-            className={`px-4 py-2 rounded-lg transition-colors ${
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
               statusFilter === 'failed'
                 ? 'bg-red-600 text-white'
                 : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
             }`}
           >
             Thất bại
+          </button>
+          <button
+            onClick={() => handleStatusFilter('expired')}
+            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+              statusFilter === 'expired'
+                ? 'bg-gray-700 text-white'
+                : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
+            }`}
+          >
+            Đã hết hạn
           </button>
         </div>
 
@@ -314,7 +324,13 @@ export default function InvoicePage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
-                {invoices.map((invoice) => (
+                {invoices.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="px-6 py-10 text-center text-gray-500 dark:text-gray-400">
+                      Chưa có hóa đơn nạp tiền nào trong danh mục này.
+                    </td>
+                  </tr>
+                ) : invoices.map((invoice) => (
                   <tr
                     key={invoice._id}
                     className="hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
@@ -403,8 +419,8 @@ export default function InvoicePage() {
 
         {/* Invoice Detail Modal */}
         {selectedInvoice && (
-          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50">
-            <div className="bg-white dark:bg-slate-900 rounded-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto border border-gray-200 dark:border-slate-700 shadow-2xl">
               <div className="p-6 border-b border-gray-200 dark:border-slate-700">
                 <div className="flex items-center justify-between">
                   <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
@@ -457,8 +473,12 @@ export default function InvoicePage() {
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
                       Phương thức
                     </label>
-                    <p className="mt-1 text-sm text-gray-900 dark:text-white">
-                      {selectedInvoice.paymentMethod}
+                    <p className="mt-1 text-sm text-gray-900 dark:text-white font-medium">
+                      {selectedInvoice.paymentMethod === 'payos'
+                        ? 'Chuyển khoản tự động (PayOS)'
+                        : selectedInvoice.paymentMethod === 'manual'
+                        ? 'Chuyển khoản thủ công (VietQR)'
+                        : selectedInvoice.paymentMethod}
                     </p>
                   </div>
                   <div>

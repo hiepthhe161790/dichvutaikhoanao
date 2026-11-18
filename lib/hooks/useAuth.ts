@@ -39,7 +39,6 @@ export function useAuth(): UseAuthReturn {
   const checkAuth = useCallback(async () => {
     try {
       const response = await apiClient.getCurrentUser();
-      console.log("Auth check response:", response);
       // API returns data directly, not wrapped in user field
       const userData = response.data;
       if (userData && typeof userData === 'object' && Object.keys(userData).length > 0) {
@@ -50,7 +49,6 @@ export function useAuth(): UseAuthReturn {
         localStorage.removeItem('wasLoggedIn');
       }
     } catch (error) {
-      console.error("Auth check failed:", error);
       setUser(null);
       localStorage.removeItem('wasLoggedIn');
     } finally {
@@ -145,15 +143,13 @@ export function useAuth(): UseAuthReturn {
   // Direct balance refresh from API
   const refreshBalance = useCallback(async () => {
     try {
-      console.log('🔄 Refreshing balance from API...');
       const response = await apiClient.getCurrentUser();
       const userData = response.data as User;
       if (userData && typeof userData === 'object' && Object.keys(userData).length > 0) {
-        console.log('💰 New balance:', userData.balance);
         setUser(prev => prev ? { ...prev, balance: userData.balance } : userData);
       }
     } catch (error) {
-      console.error('❌ Failed to refresh balance:', error);
+      console.error('Failed to refresh balance:', error);
       throw error;
     }
   }, []);

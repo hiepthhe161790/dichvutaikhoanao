@@ -21,7 +21,7 @@ export function isValidEmail(email: string): boolean {
 
 // Validate phone format (Việt Nam)
 export function isValidPhone(phone: string): boolean {
-  const phoneRegex = /^(0|84)[1-9]\d{8,9}$/;
+  const phoneRegex = /^(0|84)(3|5|7|8|9|1[2689])\d{8}$/;
   return phoneRegex.test(phone.replace(/\D/g, ''));
 }
 
@@ -29,6 +29,7 @@ export function isValidPhone(phone: string): boolean {
 export function isStrongPassword(password: string): boolean {
   // Ít nhất 8 ký tự, có chữ hoa, chữ thường, số
   return (
+    typeof password === 'string' &&
     password.length >= 8 &&
     /[a-z]/.test(password) &&
     /[A-Z]/.test(password) &&
@@ -36,32 +37,38 @@ export function isStrongPassword(password: string): boolean {
   );
 }
 
-// Sanitize user object (loại bỏ sensitive fields)
+// Sanitize user object (loại bỏ toàn bộ các trường nhạy cảm)
 export function sanitizeUser(user: any) {
-  const { password, ...rest } = user.toObject ? user.toObject() : user;
+  const raw = user?.toObject ? user.toObject() : user;
+  if (!raw || typeof raw !== 'object') return raw;
+  const {
+    password: _password,
+    resetPasswordCode: _resetPasswordCode,
+    resetPasswordExpires: _resetPasswordExpires,
+    resetPasswordAttempts: _resetPasswordAttempts,
+    apiKey: _apiKey,
+    ...rest
+  } = raw;
   return rest;
 }
 
-// Get token from cookies
+// Get token from cookies or Authorization header (NextRequest)
 export function getTokenFromCookies(request: NextRequest): string | null {
   try {
-    const cookieHeader = request.headers.get('cookie');
-    if (!cookieHeader) return null;
+    const authToken = request.cookies.get('auth_token')?.value;
+    if (authToken) {
+      return authToken;
+    }
 
-    // Parse cookies
-    const cookies = cookieHeader.split(';').reduce((acc, cookie) => {
-      const [key, value] = cookie.trim().split('=');
-      if (key && value) {
-        acc[key] = decodeURIComponent(value);
-      }
-      return acc;
-    }, {} as Record<string, string>);
+    const authHeader = request.headers.get('authorization');
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      const bearer = authHeader.slice(7).trim();
+      if (bearer) return bearer;
+    }
 
-    // Try different cookie names
-    const token = cookies['token'] || cookies['auth_token'] || cookies['Authorization'];
-    return token || null;
+    return null;
   } catch (error) {
-    console.error('Error parsing cookies:', error);
+    console.error('Error parsing auth token from request:', error);
     return null;
   }
 }

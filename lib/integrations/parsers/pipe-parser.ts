@@ -1,9 +1,3 @@
-/**
- * Pipe-Separated Parser
- * 
- * Xử lý format: "username|password|email"
- * Ví dụ taikhoan295: "1000040304952|GUTJXYIFPWLHCNDOMBRKVAQESZ"
- */
 import type { ResponseParser, ParsedAccount } from '../types';
 
 export const pipeParser: ResponseParser = {
@@ -22,11 +16,14 @@ export const pipeParser: ResponseParser = {
 
       fields.forEach((field, index) => {
         if (parts[index] !== undefined) {
-          account[field] = parts[index].trim();
+          if (index === fields.length - 1 && parts.length > fields.length) {
+            account[field] = parts.slice(index).join('|').trim();
+          } else {
+            account[field] = parts[index].trim();
+          }
         }
       });
 
-      // Đảm bảo có username và password
       if (account.username || account.password) {
         results.push(account);
       }

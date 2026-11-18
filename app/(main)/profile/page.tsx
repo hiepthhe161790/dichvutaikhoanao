@@ -181,12 +181,14 @@ function ProfilePageContent() {
     }
   };
 
-  const formatCurrency = (amount: number) => {
-    return amount.toLocaleString("vi-VN") + "đ";
+  const formatCurrency = (amount?: number) => {
+    return (Number(amount) || 0).toLocaleString("vi-VN") + "đ";
   };
 
-  const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleString("vi-VN");
+  const formatDate = (dateString?: string) => {
+    if (!dateString) return "Chưa có dữ liệu";
+    const d = new Date(dateString);
+    return isNaN(d.getTime()) ? "Chưa có dữ liệu" : d.toLocaleString("vi-VN");
   };
 
   if (loading || !profileData) {
@@ -205,9 +207,9 @@ function ProfilePageContent() {
         {/* Header */}
         <div className="bg-white dark:bg-slate-900 border-b border-gray-200/50 dark:border-slate-700/50">
           <div className="max-w-7xl mx-auto px-4 py-8 space-y-6">
-            <div className="flex items-center gap-6">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6">
               {/* Avatar */}
-              <div className="relative">
+              <div className="relative w-24 h-24 flex-shrink-0">
                 <div className="w-24 h-24 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl flex items-center justify-center shadow-lg">
                   <UserIcon className="w-12 h-12 text-white" />
                 </div>
@@ -217,11 +219,11 @@ function ProfilePageContent() {
               </div>
 
               {/* Basic Info */}
-              <div className="flex-1">
-                <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
+              <div className="flex-1 min-w-0">
+                <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-white mb-1 truncate">
                   {profileData.fullName}
                 </h1>
-                <p className="text-lg text-gray-600 dark:text-gray-400 mb-1">
+                <p className="text-base sm:text-lg text-gray-600 dark:text-gray-400 mb-1 break-all">
                   {profileData.email}
                 </p>
                 <div className="flex items-center gap-4 text-sm text-gray-500 dark:text-gray-400">
@@ -359,12 +361,12 @@ function ProfilePageContent() {
                   {/* Username */}
                   <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                      Tên đăng nhập
+                      Tên định danh
                     </label>
                     <div className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-slate-800/50 rounded-xl">
                       <span className="text-blue-600 dark:text-blue-400">@</span>
-                      <span className="text-gray-900 dark:text-white font-medium">
-                        {profileData.username}
+                      <span className="text-gray-900 dark:text-white font-medium break-all">
+                        {profileData.username || profileData.email.split("@")[0]}
                       </span>
                     </div>
                   </div>
@@ -593,7 +595,7 @@ function ProfilePageContent() {
 
                   {/* Change Password Action */}
                   <button
-                    onClick={() => router.push('/auth/forgot-password')}
+                    onClick={() => router.push('/change-password')}
                     className="w-full py-4 flex items-center justify-between group hover:bg-gray-50/50 dark:hover:bg-slate-800/30 px-3 -mx-3 rounded-xl transition-colors text-left"
                   >
                     <div className="flex items-center gap-4">

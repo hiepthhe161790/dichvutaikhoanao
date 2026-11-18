@@ -2,27 +2,19 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyToken } from '../jwt';
 import { hasApiAccess, Role } from '../config/permissions';
 
+function extractAuthToken(request: NextRequest): string | undefined {
+  const authHeader = request.headers.get('authorization');
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const bearerToken = authHeader.slice(7).trim();
+    if (bearerToken) return bearerToken;
+  }
+  return request.cookies.get('auth_token')?.value;
+}
+
 // Middleware để verify JWT token
 export async function authMiddleware(request: NextRequest) {
   try {
-    // Get token from Authorization header or cookie
-    const authHeader = request.headers.get('authorization');
-    let token = authHeader?.replace('Bearer ', '');
-
-    if (!token) {
-      // Try to get from cookies
-      const cookieHeader = request.headers.get('cookie');
-      if (cookieHeader) {
-        const cookies = cookieHeader.split(';').reduce((acc, cookie) => {
-          const [key, value] = cookie.trim().split('=');
-          if (key && value) {
-            acc[key] = decodeURIComponent(value);
-          }
-          return acc;
-        }, {} as Record<string, string>);
-        token = cookies['auth_token'] || cookies['token'];
-      }
-    }
+    const token = extractAuthToken(request);
 
     if (!token) {
       return NextResponse.json(
@@ -46,13 +38,12 @@ export async function authMiddleware(request: NextRequest) {
       );
     }
 
-    // Create new request with user info in headers
+    // Create new request with verified user info in headers (overwriting any client-supplied headers)
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set('x-user-id', decoded.userId);
     requestHeaders.set('x-user-role', decoded.role);
     requestHeaders.set('x-user-email', decoded.email);
 
-    // Return NextResponse.next() with modified headers
     return NextResponse.next({
       request: {
         headers: requestHeaders,
@@ -70,27 +61,10 @@ export async function authMiddleware(request: NextRequest) {
   }
 }
 
-// Middleware để check admin role
+// Middleware để check admin/staff role
 export async function adminMiddleware(request: NextRequest) {
   try {
-    // Get token from Authorization header or cookie
-    const authHeader = request.headers.get('authorization');
-    let token = authHeader?.replace('Bearer ', '');
-
-    if (!token) {
-      // Try to get from cookies
-      const cookieHeader = request.headers.get('cookie');
-      if (cookieHeader) {
-        const cookies = cookieHeader.split(';').reduce((acc, cookie) => {
-          const [key, value] = cookie.trim().split('=');
-          if (key && value) {
-            acc[key] = decodeURIComponent(value);
-          }
-          return acc;
-        }, {} as Record<string, string>);
-        token = cookies['auth_token'] || cookies['token'];
-      }
-    }
+    const token = extractAuthToken(request);
 
     if (!token) {
       return NextResponse.json(
@@ -102,7 +76,6 @@ export async function adminMiddleware(request: NextRequest) {
       );
     }
 
-    // Verify JWT token signature statelessly
     const decoded = verifyToken(token);
     if (!decoded) {
       return NextResponse.json(
@@ -126,7 +99,6 @@ export async function adminMiddleware(request: NextRequest) {
       );
     }
 
-    // Create new request with user info in headers
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set('x-user-id', decoded.userId);
     requestHeaders.set('x-user-role', decoded.role);
@@ -148,4 +120,5 @@ export async function adminMiddleware(request: NextRequest) {
     );
   }
 }
+
 

@@ -15,15 +15,22 @@ function requireAdmin(request: NextRequest) {
 
 /**
  * GET /api/admin/bank-accounts
- * Public endpoint – FE deposit flow calls this to render VietQR
- * Returns all active bank accounts ordered by displayOrder
+ * Admin only – Returns bank accounts ordered by displayOrder
  */
 export async function GET(request: NextRequest) {
   try {
+    const admin = requireAdmin(request);
+    if (!admin) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized' },
+        { status: 401 }
+      );
+    }
+
     await connectDB();
 
     const { searchParams } = new URL(request.url);
-    const all = searchParams.get('all') === 'true'; // admin: get all including inactive
+    const all = searchParams.get('all') === 'true';
 
     const query = all ? {} : { isActive: true };
     const bankAccounts = await BankAccount.find(query)

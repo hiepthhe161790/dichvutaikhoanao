@@ -132,7 +132,7 @@ export default function PostDetailPage() {
             </h1>
 
             {/* Nội dung */}
-            <div className="prose dark:prose-invert max-w-none text-gray-700 dark:text-gray-200 leading-relaxed space-y-6">
+            <div className="prose dark:prose-invert max-w-none text-gray-700 dark:text-gray-200 leading-relaxed space-y-6 [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-gray-900 dark:[&_h2]:text-white [&_h2]:mt-6 [&_h2]:mb-3 [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:mt-5 [&_h3]:mb-2 [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:space-y-1.5 [&_ol]:list-decimal [&_ol]:pl-6">
               {isHtml ? (
                 <div 
                   dangerouslySetInnerHTML={{ __html: post.content }} 

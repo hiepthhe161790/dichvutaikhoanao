@@ -24,6 +24,7 @@ export const ROLE_POLICIES: Record<Role, RolePolicy> = {
     // Staff is allowed to access Dashboard, Service Orders, and Accounts
     allowedPages: ['dashboard', 'service-orders', 'accounts'],
     allowedApiPrefixes: [
+      '/api/admin/dashboard',
       '/api/admin/service-orders',
       '/api/admin/accounts'
     ],

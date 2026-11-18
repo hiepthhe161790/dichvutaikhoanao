@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
+import { APP_NAME } from "@/constants/app";
 
 export const authMetadata: Metadata = {
-  title: "Authentication - HH Shopee",
-  description: "Đăng nhập hoặc đăng ký tài khoản",
+  title: `Tài khoản - ${APP_NAME}`,
+  description: `Đăng nhập hoặc đăng ký tài khoản tại ${APP_NAME}`,
 };

@@ -1,17 +1,11 @@
-/**
- * Simple in-memory rate limiter using sliding window
- * Good enough for small scale deployments (100-1000 users)
- * 
- * Not suitable for distributed systems or high-traffic APIs
- * For production at scale, use Redis or external service
- */
-
 import { redis, isRedisEnabled } from './redis';
 
 interface RateLimitEntry {
   count: number;
   resetTime: number;
 }
+
+const MAX_LOCAL_STORE_SIZE = 10_000;
 
 class SimpleRateLimiter {
   private store: Map<string, RateLimitEntry> = new Map();
@@ -22,9 +16,9 @@ class SimpleRateLimiter {
     this.maxAttempts = maxAttempts;
     this.windowMs = windowMs;
 
-    // Clean up expired local entries every 5 minutes if Redis is disabled
-    if (typeof window === 'undefined' || !isRedisEnabled) {
-      setInterval(() => this.cleanup(), 5 * 60 * 1000);
+    if (typeof window === 'undefined' && !isRedisEnabled) {
+      const timer = setInterval(() => this.cleanup(), 5 * 60 * 1000);
+      timer.unref?.();
     }
   }
 
@@ -32,30 +26,40 @@ class SimpleRateLimiter {
     if (isRedisEnabled && redis) {
       try {
         const redisKey = `rate-limit:${key}`;
-        const current = await redis.get<number>(redisKey);
+        const ttlSeconds = Math.ceil(this.windowMs / 1000);
 
-        if (current === null) {
-          // Key doesn't exist, create it with TTL
-          await redis.set(redisKey, 1, { ex: Math.ceil(this.windowMs / 1000) });
-          return true;
+        // Atomic increment first to eliminate race conditions
+        const count = await redis.incr(redisKey);
+        if (count === 1) {
+          await redis.expire(redisKey, ttlSeconds);
+        } else {
+          const ttl = await redis.ttl(redisKey);
+          if (ttl < 0) {
+            await redis.expire(redisKey, ttlSeconds);
+          }
         }
 
-        if (current < this.maxAttempts) {
-          await redis.incr(redisKey);
-          return true;
-        }
-
-        return false;
+        return count <= this.maxAttempts;
       } catch (error) {
         console.error('[RateLimiter] Redis error, falling back to local memory:', error);
       }
     }
 
-    // Local Memory Fallback
+    // Local Memory Fallback with bounded map size
     const now = Date.now();
     const entry = this.store.get(key);
 
     if (!entry || now > entry.resetTime) {
+      if (this.store.size >= MAX_LOCAL_STORE_SIZE && !this.store.has(key)) {
+        this.cleanup();
+        if (this.store.size >= MAX_LOCAL_STORE_SIZE) {
+          const oldestKey = this.store.keys().next().value;
+          if (oldestKey !== undefined) {
+            this.store.delete(oldestKey);
+          }
+        }
+      }
+
       this.store.set(key, {
         count: 1,
         resetTime: now + this.windowMs,
@@ -95,15 +99,15 @@ class SimpleRateLimiter {
       try {
         const redisKey = `rate-limit:${key}`;
         const ttl = await redis.ttl(redisKey);
-        if (ttl < 0) return 0;
-        return Date.now() + (ttl * 1000);
+        if (ttl <= 0) return Date.now() + this.windowMs;
+        return Date.now() + ttl * 1000;
       } catch (error) {
         console.error('[RateLimiter] Redis getResetTime error:', error);
       }
     }
 
     const entry = this.store.get(key);
-    if (!entry) return 0;
+    if (!entry) return Date.now() + this.windowMs;
     return entry.resetTime;
   }
 
@@ -129,19 +133,29 @@ class SimpleRateLimiter {
   }
 }
 
-// Export singleton instances
 export const loginLimiter = new SimpleRateLimiter(5, 15 * 60 * 1000); // 5 attempts per 15 minutes
 export const registerLimiter = new SimpleRateLimiter(3, 15 * 60 * 1000); // 3 registrations per 15 minutes
-export const webhookLimiter = new SimpleRateLimiter(20, 60 * 1000); // 20 per minute
-export const apiLimiter = new SimpleRateLimiter(100, 60 * 1000); // 100 per minute (general)
+export const forgotPasswordLimiter = new SimpleRateLimiter(5, 15 * 60 * 1000); // 5 attempts per 15 minutes
+export const webhookLimiter = new SimpleRateLimiter(30, 60 * 1000); // 30 invalid attempts per minute
+export const apiLimiter = new SimpleRateLimiter(100, 60 * 1000); // 100 per minute
 
 /**
- * Helper to extract client IP from request
+ * Helper to extract trusted client IP from request
  */
 export function getClientIP(request: Request): string {
+  const cfIP = request.headers.get('cf-connecting-ip');
+  if (cfIP) return cfIP.trim();
+
+  const realIP = request.headers.get('x-real-ip');
+  if (realIP) return realIP.trim();
+
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) {
-    return forwarded.split(',')[0].trim();
+    const parts = forwarded.split(',').map((ip) => ip.trim()).filter(Boolean);
+    if (parts.length > 0) {
+      return parts[parts.length - 1];
+    }
   }
-  return request.headers.get('x-real-ip') || '127.0.0.1';
+
+  return '127.0.0.1';
 }

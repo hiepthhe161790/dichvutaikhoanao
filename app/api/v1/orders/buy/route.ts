@@ -6,6 +6,7 @@ import ServicePricing from '@/lib/models/ServicePricing';
 import ServiceOrder from '@/lib/models/ServiceOrder';
 import Order from '@/lib/models/Order';
 import User from '@/lib/models/User';
+import Transaction from '@/lib/models/Transaction';
 import mongoose from 'mongoose';
 import { apiEngine } from '@/lib/integrations/engine';
 import ProductProviderMapping from '@/lib/models/ProductProviderMapping';
@@ -14,10 +15,15 @@ import Provider from '@/lib/models/Provider';
 import type { IProviderConfig } from '@/lib/integrations/types';
 import { checkAndAlertLowBalance } from '@/lib/integrations/balance-checker';
 import { acquireLock, releaseLock } from '@/lib/lock';
+import { encrypt, decrypt } from '@/lib/encryption';
+import { sendTelegramAlert } from '@/lib/notifications/telegram';
+import { logAction } from '@/lib/utils/logger';
+
+const MAX_ORDER_QUANTITY = 1000;
 
 export async function POST(request: NextRequest) {
   let userLockKey = '';
-  let lockAcquired = false;
+  let userLockOwner: string | null = null;
 
   try {
     const auth = await authenticateApiKey(request);
@@ -30,63 +36,82 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { itemId, type, quantity = 1, links, note } = body;
 
-    if (!itemId || !type || quantity < 1) {
-      return NextResponse.json({ success: false, error: 'Missing required fields or invalid quantity' }, { status: 400 });
+    if (!itemId || typeof itemId !== 'string' || !mongoose.Types.ObjectId.isValid(itemId) || !type) {
+      return NextResponse.json(
+        { success: false, error: 'Missing or invalid itemId / type' },
+        { status: 400 }
+      );
     }
 
-    // Lấy khóa khóa phân tán cho người dùng để tránh nạp mua trùng qua API
     userLockKey = `lock:user:${userId}`;
-    const userLockAcquired = await acquireLock(userLockKey, 5, 200);
-    if (!userLockAcquired) {
-      return NextResponse.json({ success: false, error: 'Your request is being processed. Please do not submit multiple requests.' }, { status: 409 });
+    userLockOwner = await acquireLock(userLockKey, 5, 200);
+    if (!userLockOwner) {
+      return NextResponse.json(
+        { success: false, error: 'Your request is being processed. Please do not submit multiple requests.' },
+        { status: 409 }
+      );
     }
-    lockAcquired = true;
 
     if (type === 'account') {
-      return await buyAccount(itemId, quantity, userId);
+      const numericQuantity = typeof quantity === 'number' ? quantity : Number(String(quantity).trim());
+      if (!Number.isInteger(numericQuantity) || numericQuantity < 1 || numericQuantity > MAX_ORDER_QUANTITY) {
+        return NextResponse.json(
+          { success: false, error: `Quantity must be an integer between 1 and ${MAX_ORDER_QUANTITY}` },
+          { status: 400 }
+        );
+      }
+      return await buyAccount(itemId, numericQuantity, userId);
     } else if (type === 'service') {
-      return await buyService(itemId, quantity, links, note, userId);
+      return await buyService(itemId, links, note, userId);
     } else {
-      return NextResponse.json({ success: false, error: 'Invalid type. Must be account or service' }, { status: 400 });
+      return NextResponse.json(
+        { success: false, error: 'Invalid type. Must be account or service' },
+        { status: 400 }
+      );
     }
-
   } catch (error) {
     console.error('API v1 /orders/buy error:', error);
     return NextResponse.json({ success: false, error: 'Internal Server Error' }, { status: 500 });
   } finally {
-    if (lockAcquired) {
-      await releaseLock(userLockKey);
+    if (userLockOwner) {
+      await releaseLock(userLockKey, userLockOwner);
     }
   }
 }
 
 async function buyAccount(productId: string, quantity: number, userId: string) {
-  let productLockKey = `lock:product:${productId}`;
-  let lockAcquired = false;
+  const productLockKey = `lock:product:${productId}`;
+  let productLockOwner: string | null = null;
 
   try {
-    const productLockAcquired = await acquireLock(productLockKey, 15, 100);
-    if (!productLockAcquired) {
-      return NextResponse.json({ success: false, error: 'Hệ thống đang bận xử lý giao dịch sản phẩm này, vui lòng thử lại sau giây lát.' }, { status: 409 });
+    productLockOwner = await acquireLock(productLockKey, 15, 100);
+    if (!productLockOwner) {
+      return NextResponse.json(
+        { success: false, error: 'System is busy processing this product, please retry shortly.' },
+        { status: 409 }
+      );
     }
-    lockAcquired = true;
 
     const product = await Product.findById(productId);
-    if (!product) return NextResponse.json({ success: false, error: 'Product not found' }, { status: 404 });
+    if (!product) {
+      return NextResponse.json({ success: false, error: 'Product not found' }, { status: 404 });
+    }
 
     const totalPrice = product.price * quantity;
 
-    // Quick check balance
-    const user = await User.findById(userId);
-    if (!user || user.balance < totalPrice) {
+    const user = await User.findById(userId).lean<{ status?: string; balance: number }>();
+    if (!user || user.status !== 'active') {
+      return NextResponse.json({ success: false, error: 'User account is not active' }, { status: 403 });
+    }
+    if (user.balance < totalPrice) {
       return NextResponse.json({ success: false, error: 'Insufficient balance' }, { status: 400 });
     }
 
     // 1. Internal Inventory
-    const potentialAccounts = await Account.find({ product: productId, status: 'available' }).limit(quantity);
-    
+    const potentialAccounts = await Account.find({ productId, status: 'available' }).limit(quantity);
+
     if (potentialAccounts.length >= quantity) {
-      const potentialIds = potentialAccounts.map(acc => acc._id);
+      const potentialIds = potentialAccounts.map((acc) => acc._id);
 
       const lockResult = await Account.updateMany(
         { _id: { $in: potentialIds }, status: 'available' },
@@ -94,15 +119,13 @@ async function buyAccount(productId: string, quantity: number, userId: string) {
       );
 
       if (lockResult.modifiedCount >= quantity) {
-        // Lock success -> Deduct balance
         const updatedUser = await User.findOneAndUpdate(
-          { _id: userId, balance: { $gte: totalPrice } },
+          { _id: userId, status: 'active', balance: { $gte: totalPrice } },
           { $inc: { balance: -totalPrice, totalPurchased: quantity, totalSpent: totalPrice } },
           { new: true }
         );
 
         if (!updatedUser) {
-          // Rollback
           await Account.updateMany(
             { _id: { $in: potentialIds }, status: 'locked_temp', lockedBy: userId },
             { $set: { status: 'available' }, $unset: { lockedBy: '', lockedAt: '' } }
@@ -110,7 +133,10 @@ async function buyAccount(productId: string, quantity: number, userId: string) {
           return NextResponse.json({ success: false, error: 'Insufficient balance' }, { status: 400 });
         }
 
-        const accountsData = potentialAccounts.map(acc => ({
+        const balanceAfter = updatedUser.balance;
+        const balanceBefore = balanceAfter + totalPrice;
+
+        const accountsData = potentialAccounts.map((acc) => ({
           username: acc.username,
           password: acc.password,
           email: acc.email,
@@ -119,39 +145,84 @@ async function buyAccount(productId: string, quantity: number, userId: string) {
           raw: acc.raw,
         }));
 
-        const order = await new Order({
+        let order;
+        try {
+          order = await new Order({
+            userId: new mongoose.Types.ObjectId(userId),
+            productId: new mongoose.Types.ObjectId(productId),
+            accountId: potentialIds[0],
+            quantity,
+            totalPrice,
+            status: 'completed',
+            paymentMethod: 'wallet',
+            paymentStatus: 'paid',
+            accounts: accountsData,
+            source: 'internal',
+            notes: 'API Purchase (Internal)',
+          }).save();
+
+          await Account.updateMany(
+            { _id: { $in: potentialIds } },
+            {
+              $set: { status: 'sold', soldAt: new Date(), soldTo: new mongoose.Types.ObjectId(userId) },
+              $unset: { lockedBy: '', lockedAt: '' },
+            }
+          );
+        } catch (saveErr) {
+          await User.findByIdAndUpdate(userId, {
+            $inc: { balance: totalPrice, totalPurchased: -quantity, totalSpent: -totalPrice },
+          });
+          await Account.updateMany(
+            { _id: { $in: potentialIds }, status: 'locked_temp', lockedBy: userId },
+            { $set: { status: 'available' }, $unset: { lockedBy: '', lockedAt: '' } }
+          );
+          throw saveErr;
+        }
+
+        await Transaction.create({
           userId: new mongoose.Types.ObjectId(userId),
-          productId: new mongoose.Types.ObjectId(productId),
-          accountId: potentialIds[0],
-          quantity,
-          totalPrice,
+          type: 'purchase',
+          amount: totalPrice,
           status: 'completed',
-          paymentMethod: 'wallet',
-          paymentStatus: 'paid',
-          accounts: accountsData,
-          source: 'internal',
-          notes: `API Purchase (Internal)`,
-        }).save();
+          method: 'wallet',
+          description: `API v1 Purchase: ${quantity}x ${product.title}`,
+          relatedOrderId: order._id,
+          balanceBefore,
+          balanceAfter,
+        });
 
-        await Account.updateMany(
-          { _id: { $in: potentialIds } },
-          { $set: { status: 'sold', soldAt: new Date(), soldTo: new mongoose.Types.ObjectId(userId) }, $unset: { lockedBy: '', lockedAt: '' } }
-        );
+        const [newAvailableCount, totalAccountCount, hasActiveExternalMapping] = await Promise.all([
+          Account.countDocuments({ productId, status: 'available' }),
+          Account.countDocuments({ productId }),
+          ProductProviderMapping.exists({ localProductId: productId, isActive: true }),
+        ]);
 
-        const newAvailableCount = await Account.countDocuments({ productId, status: 'available' });
         await Product.findByIdAndUpdate(productId, {
           availableCount: newAvailableCount,
-          status: newAvailableCount > 0 ? 'available' : 'soldout',
+          accountCount: totalAccountCount,
+          status: newAvailableCount > 0 || hasActiveExternalMapping ? 'available' : 'soldout',
         });
+
+        const decryptedAccounts = accountsData.map((acc) => ({
+          ...acc,
+          password: decrypt(acc.password),
+          emailPassword: acc.emailPassword ? decrypt(acc.emailPassword) : undefined,
+          raw: acc.raw ? decrypt(acc.raw) : undefined,
+        }));
 
         return NextResponse.json({
           success: true,
           message: `Successfully purchased ${quantity} accounts`,
-          data: { orderId: order._id, quantity, totalPrice, accounts: accountsData, status: 'completed' },
+          data: {
+            orderId: order._id,
+            quantity,
+            totalPrice,
+            accounts: decryptedAccounts,
+            status: 'completed',
+          },
         });
       }
 
-      // Rollback any lock
       if (lockResult.modifiedCount > 0) {
         await Account.updateMany(
           { _id: { $in: potentialIds }, status: 'locked_temp', lockedBy: userId },
@@ -160,7 +231,7 @@ async function buyAccount(productId: string, quantity: number, userId: string) {
       }
     }
 
-    // 2. External Provider (Fallback chain)
+    // 2. External Provider
     const mappings = await ProductProviderMapping.find({
       localProductId: productId,
       isActive: true,
@@ -174,9 +245,8 @@ async function buyAccount(productId: string, quantity: number, userId: string) {
 
       const startTime = Date.now();
 
-      // Deduct balance first
       const reservedUser = await User.findOneAndUpdate(
-        { _id: userId, balance: { $gte: totalPrice } },
+        { _id: userId, status: 'active', balance: { $gte: totalPrice } },
         { $inc: { balance: -totalPrice } },
         { new: true }
       );
@@ -207,26 +277,74 @@ async function buyAccount(productId: string, quantity: number, userId: string) {
 
         const durationMs = Date.now() - startTime;
 
+        if (!result.success && result.isTimeoutOrNetworkError) {
+          await ExternalOrderLog.findByIdAndUpdate(log._id, {
+            status: 'pending',
+            errorMessage: `[CẦN ĐỐI SOÁT] Timeout/Network error: ${result.error}`,
+            rawResponse: result.rawResponse,
+            durationMs,
+          });
+
+          (async () => {
+            await sendTelegramAlert(
+              `<b>🚨 KHẨN CẤP: Đơn API v1 mua ngoài bị Timeout (Cần đối soát)</b>\n` +
+                `• <b>Nhà cung cấp:</b> ${provider.name}\n` +
+                `• <b>Mã SP ngoài:</b> <code>${mapping.externalProductId}</code>\n` +
+                `• <b>Số lượng:</b> ${quantity}\n` +
+                `• <b>Khách hàng ID:</b> <code>${userId}</code>\n` +
+                `• <b>Log ID:</b> <code>${log._id}</code>`
+            );
+          })();
+
+          return NextResponse.json(
+            {
+              success: false,
+              error: 'External provider timed out. Order is pending manual reconciliation.',
+            },
+            { status: 504 }
+          );
+        }
+
         if (!result.success || result.accounts.length === 0) {
-          // Refund
           await User.findByIdAndUpdate(userId, { $inc: { balance: totalPrice } });
 
           await ExternalOrderLog.findByIdAndUpdate(log._id, {
             status: 'failed',
             errorMessage: result.error || 'API returned no accounts',
+            rawResponse: result.rawResponse,
             durationMs,
           });
-          continue; // try next
+          await ProductProviderMapping.findByIdAndUpdate(mapping._id, {
+            $inc: { totalFailed: 1 },
+            lastError: result.error || 'API returned no accounts',
+          });
+          await Provider.findByIdAndUpdate(provider._id, { $inc: { totalOrdersPlaced: 1 } });
+          continue;
         }
 
-        // Success
-        await User.findByIdAndUpdate(userId, {
-          $inc: { totalPurchased: quantity, totalSpent: totalPrice }
-        });
+        const deliveredRawAccounts = result.accounts.slice(0, quantity);
+        const deliveredCount = deliveredRawAccounts.length;
+        const actualPrice = product.price * deliveredCount;
+        const refundDiff = totalPrice - actualPrice;
+
+        const finalUser = await User.findByIdAndUpdate(
+          userId,
+          {
+            $inc: {
+              ...(refundDiff > 0 ? { balance: refundDiff } : {}),
+              totalPurchased: deliveredCount,
+              totalSpent: actualPrice,
+            },
+          },
+          { new: true }
+        );
+
+        const balanceAfter = finalUser ? finalUser.balance : reservedUser.balance + refundDiff;
+        const balanceBefore = balanceAfter + actualPrice;
 
         checkAndAlertLowBalance(provider._id.toString());
 
-        const accountsData = result.accounts.map(acc => ({
+        const decryptedAccounts = deliveredRawAccounts.map((acc) => ({
           username: acc.username,
           password: acc.password,
           email: acc.email,
@@ -235,42 +353,89 @@ async function buyAccount(productId: string, quantity: number, userId: string) {
           raw: acc._raw,
         }));
 
+        const encryptedAccounts = deliveredRawAccounts.map((acc) => ({
+          username: acc.username,
+          password: encrypt(acc.password),
+          email: acc.email,
+          emailPassword: acc.emailPassword ? encrypt(acc.emailPassword) : undefined,
+          phone: acc.phone,
+          raw: acc._raw ? encrypt(acc._raw) : undefined,
+        }));
+
         const order = await new Order({
           userId: new mongoose.Types.ObjectId(userId),
           productId: new mongoose.Types.ObjectId(productId),
           accountId: new mongoose.Types.ObjectId(),
-          quantity,
-          totalPrice,
+          quantity: deliveredCount,
+          totalPrice: actualPrice,
           status: 'completed',
           paymentMethod: 'wallet',
           paymentStatus: 'paid',
-          accounts: accountsData,
+          accounts: encryptedAccounts,
           source: 'external',
           externalLogId: log._id,
-          notes: `API Purchase (External)`,
+          notes: 'API Purchase (External)',
         }).save();
 
-        await ExternalOrderLog.findByIdAndUpdate(log._id, { 
-          localOrderId: order._id, 
-          status: 'success', 
-          externalOrderId: result.transId, 
-          parsedAccounts: accountsData, 
-          durationMs 
+        await Transaction.create({
+          userId: new mongoose.Types.ObjectId(userId),
+          type: 'purchase',
+          amount: actualPrice,
+          status: 'completed',
+          method: 'wallet',
+          description: `API v1 Purchase: ${deliveredCount}x ${product.title}`,
+          relatedOrderId: order._id,
+          balanceBefore,
+          balanceAfter,
+        });
+
+        await ExternalOrderLog.findByIdAndUpdate(log._id, {
+          localOrderId: order._id,
+          status: 'success',
+          externalOrderId: result.transId,
+          parsedAccounts: encryptedAccounts,
+          rawResponse: result.rawResponse,
+          durationMs,
+        });
+
+        await ProductProviderMapping.findByIdAndUpdate(mapping._id, {
+          $inc: { totalPurchased: deliveredCount },
+          lastUsedAt: new Date(),
+        });
+        await Provider.findByIdAndUpdate(provider._id, {
+          $inc: { totalOrdersPlaced: 1, totalSuccessOrders: 1 },
+        });
+
+        await logAction({
+          action: 'api_v1_purchase_external',
+          actor: userId,
+          actorRole: 'customer',
+          target: 'order',
+          targetId: order._id.toString(),
+          changes: [
+            { field: 'totalPrice', oldValue: 0, newValue: actualPrice },
+            { field: 'quantity', oldValue: 0, newValue: deliveredCount },
+          ],
+          status: 'success',
         });
 
         return NextResponse.json({
           success: true,
-          message: `Successfully purchased ${quantity} accounts`,
-          data: { orderId: order._id, quantity, totalPrice, accounts: accountsData, status: 'completed' },
+          message: `Successfully purchased ${deliveredCount} accounts`,
+          data: {
+            orderId: order._id,
+            quantity: deliveredCount,
+            totalPrice: actualPrice,
+            accounts: decryptedAccounts,
+            status: 'completed',
+          },
         });
-
       } catch (err: any) {
-        // Rollback balance if unexpected error occurs
         await User.findByIdAndUpdate(userId, { $inc: { balance: totalPrice } });
 
-        await ExternalOrderLog.findByIdAndUpdate(log._id, { 
-          status: 'failed', 
-          errorMessage: err.message 
+        await ExternalOrderLog.findByIdAndUpdate(log._id, {
+          status: 'failed',
+          errorMessage: err.message,
         });
         continue;
       }
@@ -278,35 +443,62 @@ async function buyAccount(productId: string, quantity: number, userId: string) {
 
     return NextResponse.json({ success: false, error: 'Out of stock' }, { status: 400 });
   } finally {
-    if (lockAcquired) {
-      await releaseLock(productLockKey);
+    if (productLockOwner) {
+      await releaseLock(productLockKey, productLockOwner);
     }
   }
 }
 
-async function buyService(serviceId: string, quantity: number, links: any[], note: string, userId: string) {
-  if (!links || links.length === 0) {
-    return NextResponse.json({ success: false, error: 'Links array is required for services' }, { status: 400 });
+async function buyService(serviceId: string, links: any[], note: string, userId: string) {
+  if (!Array.isArray(links) || links.length === 0 || links.length > 50) {
+    return NextResponse.json(
+      { success: false, error: 'Links must be a non-empty array (max 50 items)' },
+      { status: 400 }
+    );
   }
 
   const serviceConfig = await ServicePricing.findOne({ _id: serviceId, isActive: true });
-  if (!serviceConfig) return NextResponse.json({ success: false, error: 'Service not found or inactive' }, { status: 404 });
+  if (!serviceConfig) {
+    return NextResponse.json({ success: false, error: 'Service not found or inactive' }, { status: 404 });
+  }
 
-  // Assume the user wants the first active server and standard quality for API simplicity
-  // Unless we want to expose full complex params, we default to the first server.
   const serverConfig = serviceConfig.servers.find((s: any) => s.isActive);
-  if (!serverConfig) return NextResponse.json({ success: false, error: 'No active server for this service' }, { status: 400 });
+  if (!serverConfig) {
+    return NextResponse.json({ success: false, error: 'No active server for this service' }, { status: 400 });
+  }
+
+  const minQuantity = serviceConfig.minQuantity || 1;
+  const maxQuantity = serviceConfig.maxQuantity || 1_000_000;
+
+  const normalizedLinks: { url: string; quantity: number }[] = [];
+  for (const link of links) {
+    const url = typeof link?.url === 'string' ? link.url.trim() : '';
+    const qty = typeof link?.quantity === 'number' ? link.quantity : Number(String(link?.quantity ?? '').trim());
+
+    if (!url || !Number.isInteger(qty) || qty < minQuantity || qty > maxQuantity) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Each link must have a valid URL and integer quantity between ${minQuantity} and ${maxQuantity}`,
+        },
+        { status: 400 }
+      );
+    }
+    normalizedLinks.push({ url, quantity: qty });
+  }
 
   const basePrice = serviceConfig.basePrice;
   const serverMultiplier = serverConfig.priceMultiplier;
-  const totalPrice = links.reduce((sum: number, link: any) => {
-    const qty = parseInt(link.quantity) || 0;
-    return sum + (qty * basePrice * serverMultiplier);
-  }, 0);
+  const totalPrice = Math.ceil(
+    normalizedLinks.reduce((sum, link) => sum + link.quantity * basePrice * serverMultiplier, 0)
+  );
 
-  // Check balance and deduct
+  if (!Number.isFinite(totalPrice) || totalPrice <= 0) {
+    return NextResponse.json({ success: false, error: 'Invalid total price calculated' }, { status: 400 });
+  }
+
   const updatedUser = await User.findOneAndUpdate(
-    { _id: userId, balance: { $gte: totalPrice } },
+    { _id: userId, status: 'active', balance: { $gte: totalPrice } },
     { $inc: { balance: -totalPrice, totalSpent: totalPrice } },
     { new: true }
   );
@@ -315,26 +507,49 @@ async function buyService(serviceId: string, quantity: number, links: any[], not
     return NextResponse.json({ success: false, error: 'Insufficient balance' }, { status: 400 });
   }
 
-  const serviceOrder = await new ServiceOrder({
-    userId: new mongoose.Types.ObjectId(userId),
-    serviceType: serviceConfig.serviceType || 'buff',
-    platform: serviceConfig.platform,
-    server: serverConfig.id,
-    serverId: serverConfig.id,
-    serverName: serverConfig.name,
-    priceMultiplier: serverMultiplier,
-    productLinks: links,
-    note: note || 'API Purchase',
-    totalPrice,
-    basePrice,
-    status: 'pending',
-    paymentStatus: 'paid',
-    paymentMethod: 'wallet'
-  }).save();
+  const balanceAfter = updatedUser.balance;
+  const balanceBefore = balanceAfter + totalPrice;
 
-  return NextResponse.json({
-    success: true,
-    message: 'Service order created',
-    data: { orderId: serviceOrder._id, totalPrice, status: 'pending' },
-  });
+  try {
+    const serviceOrder = await new ServiceOrder({
+      userId: new mongoose.Types.ObjectId(userId),
+      serviceType: serviceConfig.serviceType || 'buff',
+      platform: serviceConfig.platform,
+      server: serverConfig.id,
+      serverId: serverConfig.id,
+      serverName: serverConfig.name,
+      priceMultiplier: serverMultiplier,
+      estimatedTime: serverConfig.estimatedTime || '6-12 giờ',
+      productLinks: normalizedLinks,
+      note: typeof note === 'string' ? note.trim() : 'API Purchase',
+      totalPrice,
+      basePrice,
+      status: 'pending',
+      paymentStatus: 'paid',
+      paymentMethod: 'wallet',
+    }).save();
+
+    await Transaction.create({
+      userId: new mongoose.Types.ObjectId(userId),
+      type: 'purchase',
+      amount: totalPrice,
+      status: 'completed',
+      method: 'wallet',
+      description: `API v1 Service Order: ${serviceConfig.serviceName} - ${serverConfig.name}`,
+      relatedOrderId: serviceOrder._id,
+      balanceBefore,
+      balanceAfter,
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: 'Service order created',
+      data: { orderId: serviceOrder._id, totalPrice, status: 'pending' },
+    });
+  } catch (saveErr) {
+    await User.findByIdAndUpdate(userId, {
+      $inc: { balance: totalPrice, totalSpent: -totalPrice },
+    });
+    throw saveErr;
+  }
 }

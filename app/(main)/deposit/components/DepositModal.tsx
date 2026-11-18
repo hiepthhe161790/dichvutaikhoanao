@@ -1,22 +1,35 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { XMarkIcon, BanknotesIcon, GiftIcon, ReceiptPercentIcon, CheckCircleIcon, ClockIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import { createPortal } from "react-dom";
+import {
+  XMarkIcon,
+  BanknotesIcon,
+  GiftIcon,
+  ReceiptPercentIcon,
+  CheckCircleIcon,
+  ClockIcon,
+  ExclamationTriangleIcon,
+  ArrowTopRightOnSquareIcon,
+  ClipboardDocumentIcon,
+} from "@heroicons/react/24/outline";
 import QRCodeBox from "../../../components/QRCodeBox";
 import { useAuth } from "@/lib/hooks/useAuth";
+import { useSettingsContext } from "@/lib/context/SettingsContext";
 import { calculateBonusPercentage } from "@/lib/utils/bonus-utils";
+import { toast } from "sonner";
 
 interface DepositModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCreateInvoice: (amount: number) => void;
-  onPaymentSuccess?: () => void; // Callback to refresh user data on successful payment
-  prefilledAmount?: number; // For retry from invoices
+  onPaymentSuccess?: () => void;
+  prefilledAmount?: number;
   existingInvoice?: {
     orderCode: number;
     qrCode?: string;
     checkoutUrl?: string;
-  }; // For continuing existing payment
+  };
 }
 
 interface PayOSInfo {
@@ -25,50 +38,73 @@ interface PayOSInfo {
   accountNumber?: string;
   accountName?: string;
   qrCode?: string;
+  checkoutUrl?: string;
 }
 
-export function DepositModal({ isOpen, onClose, onCreateInvoice, onPaymentSuccess, prefilledAmount, existingInvoice }: DepositModalProps) {
+export function DepositModal({
+  isOpen,
+  onClose,
+  onCreateInvoice,
+  onPaymentSuccess,
+  prefilledAmount,
+  existingInvoice,
+}: DepositModalProps) {
   const { user } = useAuth();
+  const { settings } = useSettingsContext();
+  const minDepositAmount = settings?.minDeposit || 10000;
+
+  const [mounted, setMounted] = useState(false);
   const [amount, setAmount] = useState<string>("");
   const [numericAmount, setNumericAmount] = useState<number>(0);
   const [payosQr, setPayosQr] = useState<string>("");
   const [payosInfo, setPayosInfo] = useState<PayOSInfo | null>(null);
   const [isCheckingPayment, setIsCheckingPayment] = useState<boolean>(false);
+  const [isGenerating, setIsGenerating] = useState<boolean>(false);
   const [paymentStatus, setPaymentStatus] = useState<"pending" | "success" | "failed" | null>(null);
   const [orderCode, setOrderCode] = useState<string | null>(null);
-  
-  const eventSourceRef = useRef<EventSource | null>(null); // Kept for future SSE implementation
+
+  const eventSourceRef = useRef<EventSource | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Use shared bonus calculation function for tier-based bonus
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   const tierBonusPercent = calculateBonusPercentage(numericAmount);
-  
-  // Use admin-set bonusPercentage if higher than tier bonus
   const adminBonusPercent = user?.bonusPercentage || 0;
   const bonusPercent = Math.max(tierBonusPercent, adminBonusPercent);
-  
+
   const bonusAmount = (numericAmount * bonusPercent) / 100;
   const totalReceived = numericAmount + bonusAmount;
 
-  // Check payment status via polling (optimized for Vercel fallback)
-  const startPaymentCheckingPolling = (orderCodeParam: string) => {
-    setIsCheckingPayment(true);
-    setPaymentStatus("pending");
-    console.log('🔄 Using polling fallback with 10-second interval for orderCode:', orderCodeParam);
-    
-    // Clear any existing timer before starting polling
+  const cleanupStreams = () => {
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close();
+      eventSourceRef.current = null;
+    }
     if (timeoutRef.current) {
       clearInterval(timeoutRef.current);
       clearTimeout(timeoutRef.current);
       timeoutRef.current = null;
     }
-    
+  };
+
+  const startPaymentCheckingPolling = (orderCodeParam: string) => {
+    setIsCheckingPayment(true);
+    setPaymentStatus("pending");
+
+    if (timeoutRef.current) {
+      clearInterval(timeoutRef.current);
+      clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
+    }
+
     let pollCount = 0;
-    const maxPolls = 60; // 60 * 10s = 10 minutes
-    
+    const maxPolls = 60;
+
     const pollInterval = setInterval(async () => {
       pollCount++;
-      
+
       if (pollCount > maxPolls) {
         clearInterval(pollInterval);
         setIsCheckingPayment(false);
@@ -85,134 +121,112 @@ export function DepositModal({ isOpen, onClose, onCreateInvoice, onPaymentSucces
           setIsCheckingPayment(false);
 
           setTimeout(async () => {
-            console.log('💰 Payment success detected, refreshing balance...');
             onCreateInvoice(numericAmount);
             if (onPaymentSuccess) {
               try {
                 await onPaymentSuccess();
               } catch (error) {
-                console.error('❌ Error refreshing balance:', error);
+                console.error("Error refreshing balance:", error);
               }
             }
             handleClose();
-          }, 2000);
+          }, 1500);
         }
       } catch (error) {
-        console.error('Polling error:', error);
+        console.error("Polling error:", error);
       }
     }, 10000);
 
     timeoutRef.current = pollInterval as any;
   };
 
-  // Check payment status via SSE with Polling fallback
   const startPaymentCheckingSSE = (orderCodeParam: string) => {
+    cleanupStreams();
     setIsCheckingPayment(true);
     setPaymentStatus("pending");
-    console.log('🔌 Starting SSE payment checking for orderCode:', orderCodeParam);
 
-    // Clean up any existing connection/timer first
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-      eventSourceRef.current = null;
-    }
-    if (timeoutRef.current) {
-      clearInterval(timeoutRef.current);
-      clearTimeout(timeoutRef.current);
-      timeoutRef.current = null;
-    }
-
-    // Setup SSE connection
     const eventSource = new EventSource(`/api/webhooks/stream?orderCode=${orderCodeParam}`);
     eventSourceRef.current = eventSource;
 
     eventSource.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
-        console.log('📨 SSE status update:', data);
 
         if (data.status === "done") {
-          eventSource.close();
-          eventSourceRef.current = null;
-          
-          if (timeoutRef.current) {
-            clearTimeout(timeoutRef.current);
-            timeoutRef.current = null;
-          }
-          
+          cleanupStreams();
           setPaymentStatus("success");
           setIsCheckingPayment(false);
 
           setTimeout(async () => {
-            console.log('💰 Payment success detected via SSE, refreshing balance...');
             onCreateInvoice(numericAmount);
             if (onPaymentSuccess) {
               try {
                 await onPaymentSuccess();
               } catch (error) {
-                console.error('❌ Error refreshing balance:', error);
+                console.error("Error refreshing balance:", error);
               }
             }
             handleClose();
-          }, 2000);
+          }, 1500);
+        } else if (data.status === "timeout") {
+          eventSource.close();
+          eventSourceRef.current = null;
+          startPaymentCheckingPolling(orderCodeParam);
         }
       } catch (error) {
-        console.error('Error parsing SSE message:', error);
+        console.error("Error parsing SSE message:", error);
       }
     };
 
-    eventSource.onerror = (error) => {
-      console.warn('SSE connection lost/failed, falling back to Polling...', error);
+    eventSource.onerror = () => {
       eventSource.close();
       eventSourceRef.current = null;
-      
-      // Fallback: trigger polling
       startPaymentCheckingPolling(orderCodeParam);
     };
 
-    // Set fallback timeout for 10 minutes (600000ms)
     timeoutRef.current = setTimeout(() => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-        eventSourceRef.current = null;
-      }
-      
+      cleanupStreams();
       setPaymentStatus("failed");
       setIsCheckingPayment(false);
     }, 600000) as any;
   };
-  
-  // Generate PayOS QR code
+
   const generateQR = async () => {
-    if (numericAmount < 10000) return;
-    
+    if (numericAmount < minDepositAmount) {
+      toast.error(`Số tiền nạp tối thiểu là ${minDepositAmount.toLocaleString("vi-VN")} VNĐ`);
+      return;
+    }
+
     try {
-      setIsCheckingPayment(true);
+      setIsGenerating(true);
       const response = await fetch("/api/user/balance/deposit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           amount: numericAmount,
-          method: "payos"
-        })
+          method: "payos",
+        }),
       });
       const resData = await response.json();
-      
+
       if (resData.success && resData.data) {
         const depositData = resData.data;
         setOrderCode(depositData.orderCode.toString());
         setPayosInfo(depositData);
         setPayosQr(depositData.qrCode || "");
-        
+
         startPaymentCheckingSSE(depositData.orderCode.toString());
       } else {
-        throw new Error(resData.error || "Lỗi tạo link nạp tiền");
+        throw new Error(resData.error || "Không thể tạo mã QR thanh toán tự động");
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Error generating PayOS QR:", error);
+      toast.error(error.message || "Không thể tạo mã QR thanh toán, vui lòng thử lại hoặc chọn Nạp thủ công.");
       setPayosQr("");
       setPayosInfo(null);
       setIsCheckingPayment(false);
+    } finally {
+      setIsGenerating(false);
     }
   };
 
@@ -227,42 +241,27 @@ export function DepositModal({ isOpen, onClose, onCreateInvoice, onPaymentSucces
   };
 
   const handleSubmit = () => {
-    if (numericAmount >= 10000) {
+    if (numericAmount >= minDepositAmount) {
       generateQR();
     }
   };
 
   const handleClose = () => {
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-      eventSourceRef.current = null;
-    }
-    if (timeoutRef.current) {
-      clearInterval(timeoutRef.current);
-      clearTimeout(timeoutRef.current);
-      timeoutRef.current = null;
-    }
-    
+    cleanupStreams();
     setAmount("");
     setNumericAmount(0);
     setPayosQr("");
     setPayosInfo(null);
     setIsCheckingPayment(false);
+    setIsGenerating(false);
     setPaymentStatus(null);
     setOrderCode(null);
-    
     onClose();
   };
 
   useEffect(() => {
     return () => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
-      }
-      if (timeoutRef.current) {
-        clearInterval(timeoutRef.current);
-        clearTimeout(timeoutRef.current);
-      }
+      cleanupStreams();
     };
   }, []);
 
@@ -273,13 +272,13 @@ export function DepositModal({ isOpen, onClose, onCreateInvoice, onPaymentSucces
         setAmount(prefilledAmount.toString());
         setNumericAmount(prefilledAmount);
       }
-      if (existingInvoice) {
+      if (existingInvoice && (existingInvoice.qrCode || existingInvoice.checkoutUrl)) {
         setOrderCode(existingInvoice.orderCode.toString());
         if (existingInvoice.qrCode) {
           setPayosQr(existingInvoice.qrCode);
         }
         if (existingInvoice.checkoutUrl) {
-          setPayosInfo(prev => ({ ...prev, checkoutUrl: existingInvoice.checkoutUrl }));
+          setPayosInfo((prev) => ({ ...prev, checkoutUrl: existingInvoice.checkoutUrl }));
         }
         startPaymentCheckingSSE(existingInvoice.orderCode.toString());
       }
@@ -291,71 +290,72 @@ export function DepositModal({ isOpen, onClose, onCreateInvoice, onPaymentSucces
     };
   }, [isOpen, prefilledAmount, existingInvoice]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !mounted || typeof document === "undefined") return null;
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Overlay */}
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
       <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
-        onClick={onClose}
+        className="fixed inset-0 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+        onClick={handleClose}
       ></div>
 
-      {/* Modal */}
-      <div className="relative bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border-2 border-gray-200 dark:border-slate-700 w-full max-w-lg animate-in zoom-in-95 duration-300 overflow-hidden">
+      <div className="relative z-10 bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-gray-200 dark:border-slate-700 w-full max-w-lg max-h-[90vh] flex flex-col animate-in zoom-in-95 duration-200 overflow-hidden">
         {/* Header */}
-        <div className="relative bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 px-6 py-5 overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-r from-blue-400/20 via-purple-400/20 to-pink-400/20 animate-shimmer"></div>
+        <div className="relative bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 px-6 py-4 flex-shrink-0">
           <div className="relative flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <div className="bg-white/20 backdrop-blur-sm p-3 rounded-xl">
+              <div className="bg-white/20 backdrop-blur-sm p-2.5 rounded-xl">
                 <BanknotesIcon className="w-6 h-6 text-white" />
               </div>
-              <h3 className="text-white">Nhập Số Tiền Cần Nạp</h3>
+              <h3 className="text-white font-bold text-lg">
+                {payosQr ? "Quét Mã QR Để Thanh Toán" : "Nhập Số Tiền Cần Nạp"}
+              </h3>
             </div>
             <button
-              onClick={onClose}
+              onClick={handleClose}
               className="p-2 hover:bg-white/20 rounded-xl transition-colors"
+              aria-label="Đóng hộp thoại"
             >
               <XMarkIcon className="w-6 h-6 text-white" />
             </button>
           </div>
         </div>
 
-        {/* Content */}
-        <div className="p-6 space-y-6">
+        {/* Scrollable Content */}
+        <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1">
           {/* Payment Method Info */}
-          <div className="flex items-center justify-center p-3 bg-purple-50 dark:bg-purple-900/20 border-2 border-purple-200 dark:border-purple-700 rounded-xl">
+          <div className="flex items-center justify-center p-3 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-700 rounded-xl">
             <div className="flex items-center gap-2">
-              <div className="w-8 h-8 bg-purple-600 rounded-lg flex items-center justify-center">
-                <span className="text-white font-bold text-sm">P</span>
+              <div className="w-7 h-7 bg-purple-600 rounded-lg flex items-center justify-center flex-shrink-0">
+                <span className="text-white font-bold text-xs">P</span>
               </div>
-              <span className="text-purple-700 dark:text-purple-300 font-medium">
-                Thanh toán Tự Động Siêu Tốc qua PayOS
+              <span className="text-purple-700 dark:text-purple-300 font-medium text-sm">
+                Thanh toán Tự Động 24/7 qua cổng PayOS
               </span>
             </div>
           </div>
 
           {/* Amount input */}
           {!payosQr && (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <label className="block text-sm text-gray-700 dark:text-gray-300 font-medium">
                 Số tiền muốn nạp <span className="text-red-500">*</span>
               </label>
               <div className="relative">
                 <input
                   type="text"
+                  inputMode="numeric"
                   value={amount}
                   onChange={handleAmountChange}
-                  placeholder="Nhập số tiền (VND)"
-                  className="w-full px-5 py-4 border-2 border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500 dark:focus:ring-purple-600 focus:border-purple-500 text-lg font-medium"
+                  placeholder={`Tối thiểu ${formatNumber(minDepositAmount)} VNĐ`}
+                  className="w-full px-4 py-3.5 border-2 border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-lg font-medium"
                 />
                 <div className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400 font-medium">
                   VNĐ
                 </div>
               </div>
               {amount && (
-                <p className="text-sm text-gray-600 dark:text-gray-400 pl-2">
+                <p className="text-sm text-gray-600 dark:text-gray-400 pl-1">
                   = {formatNumber(numericAmount)} đồng
                 </p>
               )}
@@ -368,11 +368,12 @@ export function DepositModal({ isOpen, onClose, onCreateInvoice, onPaymentSucces
               {[50000, 100000, 200000, 500000, 1000000, 2000000].map((quickAmount) => (
                 <button
                   key={quickAmount}
+                  type="button"
                   onClick={() => {
                     setAmount(quickAmount.toString());
                     setNumericAmount(quickAmount);
                   }}
-                  className="px-3 py-2 bg-gradient-to-br from-gray-100 to-gray-50 dark:from-slate-800 dark:to-slate-700 border-2 border-gray-200 dark:border-slate-600 rounded-lg hover:border-purple-500 dark:hover:border-purple-500 hover:shadow-md transition-all text-sm font-medium text-gray-700 dark:text-gray-300"
+                  className="px-3 py-2 bg-gray-100 dark:bg-slate-800 border border-gray-200 dark:border-slate-600 rounded-lg hover:border-purple-500 hover:shadow-sm transition-all text-sm font-medium text-gray-700 dark:text-gray-300"
                 >
                   {formatNumber(quickAmount)}
                 </button>
@@ -382,37 +383,67 @@ export function DepositModal({ isOpen, onClose, onCreateInvoice, onPaymentSucces
 
           {/* QR Code Display */}
           {payosQr && (
-            <div className="space-y-3 p-4 bg-gray-50 dark:bg-slate-800 rounded-xl border-2 border-gray-200 dark:border-slate-700">
-              <div className="text-center">
-                <h4 className="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-2">
-                  Quét mã QR để thanh toán
-                </h4>
-                
-                {/* PayOS QR */}
+            <div className="space-y-3 p-4 bg-gray-50 dark:bg-slate-800 rounded-xl border border-gray-200 dark:border-slate-700">
+              <div className="text-center space-y-2">
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Mở ứng dụng Ngân hàng quét mã QR bên dưới (tự động điền sẵn số tiền & nội dung)
+                </p>
+
                 <div className="flex justify-center">
-               <QRCodeBox value={payosQr} />
+                  <QRCodeBox value={payosQr} />
                 </div>
 
+                {orderCode && (
+                  <div className="flex items-center justify-center gap-2 text-xs text-gray-600 dark:text-gray-300 pt-1">
+                    <span>Mã hóa đơn: <strong className="font-mono">#{orderCode}</strong></span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(`nap tien ${orderCode}`);
+                        toast.success("Đã sao chép nội dung chuyển khoản!");
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 bg-white dark:bg-slate-700 border border-gray-200 dark:border-slate-600 rounded text-purple-600 dark:text-purple-400 hover:bg-purple-50 font-medium"
+                    >
+                      <ClipboardDocumentIcon className="w-3.5 h-3.5" />
+                      Sao chép nội dung CK
+                    </button>
+                  </div>
+                )}
+
+                {payosInfo?.checkoutUrl && (
+                  <div className="pt-1">
+                    <a
+                      href={payosInfo.checkoutUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                    >
+                      <span>Mở trang thanh toán PayOS (hỗ trợ lưu ảnh QR trên điện thoại)</span>
+                      <ArrowTopRightOnSquareIcon className="w-4 h-4" />
+                    </a>
+                  </div>
+                )}
+
                 {/* Payment Status */}
-                <div className="mt-4 space-y-2">
+                <div className="mt-3 space-y-2">
                   {isCheckingPayment && paymentStatus === "pending" && (
                     <div className="flex items-center justify-center gap-2 text-purple-600 dark:text-purple-400">
                       <ClockIcon className="w-5 h-5 animate-spin" />
-                      <span className="text-sm font-medium">Đang kiểm tra thanh toán...</span>
+                      <span className="text-sm font-medium">Đang chờ xác nhận thanh toán tự động...</span>
                     </div>
                   )}
-                  
+
                   {paymentStatus === "success" && (
                     <div className="flex items-center justify-center gap-2 text-green-600 dark:text-green-400">
                       <CheckCircleIcon className="w-5 h-5" />
-                      <span className="text-sm font-medium">Thanh toán thành công! Đang xử lý...</span>
+                      <span className="text-sm font-bold">Thanh toán thành công! Đang cộng số dư...</span>
                     </div>
                   )}
-                  
+
                   {paymentStatus === "failed" && (
-                    <div className="p-3 bg-red-50 dark:bg-red-900/20 border-2 border-red-200 dark:border-red-700 rounded-lg">
+                    <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-700 rounded-lg">
                       <p className="text-sm text-red-700 dark:text-red-300 text-center">
-                        ⏰ Hết thời gian chờ thanh toán. Vui lòng thử lại.
+                        Đã hết thời gian chờ phiên QR. Vui lòng tạo lại mã QR mới.
                       </p>
                     </div>
                   )}
@@ -421,14 +452,13 @@ export function DepositModal({ isOpen, onClose, onCreateInvoice, onPaymentSucces
             </div>
           )}
 
-          {/* Payment info */}
-          <div className="space-y-3 pt-4 border-t-2 border-dashed border-gray-200 dark:border-slate-700">
-            {/* Amount to pay */}
-            <div className="flex items-center justify-between p-4 bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-900/20 dark:to-indigo-900/20 rounded-xl border-2 border-blue-200 dark:border-blue-700">
+          {/* Payment info summary */}
+          <div className="space-y-2.5 pt-3 border-t border-dashed border-gray-200 dark:border-slate-700">
+            <div className="flex items-center justify-between p-3.5 bg-blue-50/70 dark:bg-blue-900/20 rounded-xl border border-blue-200 dark:border-blue-800">
               <div className="flex items-center gap-2">
                 <ReceiptPercentIcon className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                <span className="text-gray-700 dark:text-gray-300 font-medium">
-                  Số tiền cần thanh toán:
+                <span className="text-sm text-gray-700 dark:text-gray-300 font-medium">
+                  Số tiền thanh toán:
                 </span>
               </div>
               <span className="text-blue-700 dark:text-blue-400 font-bold">
@@ -436,12 +466,11 @@ export function DepositModal({ isOpen, onClose, onCreateInvoice, onPaymentSucces
               </span>
             </div>
 
-            {/* Bonus info */}
             {bonusPercent > 0 && (
-              <div className="flex items-center justify-between p-4 bg-gradient-to-br from-orange-50 to-pink-50 dark:from-orange-900/20 dark:to-pink-900/20 rounded-xl border-2 border-orange-200 dark:border-orange-700">
+              <div className="flex items-center justify-between p-3.5 bg-orange-50/70 dark:bg-orange-900/20 rounded-xl border border-orange-200 dark:border-orange-800">
                 <div className="flex items-center gap-2">
                   <GiftIcon className="w-5 h-5 text-orange-600 dark:text-orange-400" />
-                  <span className="text-gray-700 dark:text-gray-300 font-medium">
+                  <span className="text-sm text-gray-700 dark:text-gray-300 font-medium">
                     Khuyến mãi (+{bonusPercent}%):
                   </span>
                 </div>
@@ -451,12 +480,11 @@ export function DepositModal({ isOpen, onClose, onCreateInvoice, onPaymentSucces
               </div>
             )}
 
-            {/* Total received */}
-            <div className="flex items-center justify-between p-4 bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 rounded-xl border-2 border-green-300 dark:border-green-700 shadow-lg">
+            <div className="flex items-center justify-between p-3.5 bg-green-50 dark:bg-green-900/20 rounded-xl border border-green-300 dark:border-green-700">
               <div className="flex items-center gap-2">
                 <BanknotesIcon className="w-5 h-5 text-green-600 dark:text-green-400" />
-                <span className="text-gray-700 dark:text-gray-300 font-medium">
-                  Số tiền nhận được:
+                <span className="text-sm text-gray-700 dark:text-gray-300 font-medium">
+                  Tổng thực nhận vào ví:
                 </span>
               </div>
               <span className="text-green-700 dark:text-green-400 font-bold text-lg">
@@ -465,38 +493,42 @@ export function DepositModal({ isOpen, onClose, onCreateInvoice, onPaymentSucces
             </div>
           </div>
 
-          {/* Minimum amount note */}
-          {numericAmount > 0 && numericAmount < 10000 && (
-            <div className="p-3 bg-red-50 dark:bg-red-900/20 border-2 border-red-200 dark:border-red-700 rounded-lg flex items-center gap-2">
+          {numericAmount > 0 && numericAmount < minDepositAmount && (
+            <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-700 rounded-lg flex items-center gap-2">
               <ExclamationTriangleIcon className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0" />
               <p className="text-sm text-red-700 dark:text-red-300">
-                Số tiền nạp tối thiểu là 10.000 VNĐ
+                Số tiền nạp tối thiểu là {formatNumber(minDepositAmount)} VNĐ
               </p>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="px-6 pb-6 flex gap-3">
+        <div className="px-6 py-4 border-t border-gray-100 dark:border-slate-800 flex gap-3 flex-shrink-0 bg-white dark:bg-slate-900">
           <button
+            type="button"
             onClick={handleClose}
-            className="flex-1 px-6 py-3 bg-gray-200 dark:bg-slate-700 text-gray-700 dark:text-gray-300 rounded-xl hover:bg-gray-300 dark:hover:bg-slate-600 transition-colors font-medium"
+            className="flex-1 px-5 py-3 bg-gray-200 dark:bg-slate-700 text-gray-700 dark:text-gray-300 rounded-xl hover:bg-gray-300 dark:hover:bg-slate-600 transition-colors font-medium"
           >
             Đóng
           </button>
-          <button
-            onClick={handleSubmit}
-            disabled={numericAmount < 10000 || isCheckingPayment}
-            className={`flex-1 px-6 py-3 rounded-xl font-medium transition-all duration-300 ${
-              numericAmount >= 10000 && !isCheckingPayment
-                ? "bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white shadow-lg hover:shadow-xl hover:scale-105"
-                : "bg-gray-300 dark:bg-slate-800 text-gray-500 dark:text-gray-600 cursor-not-allowed"
-            }`}
-          >
-            {isCheckingPayment ? "Đang xử lý..." : payosQr ? "Tạo lại QR" : "Tạo mã QR"}
-          </button>
+          {!payosQr && (
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={numericAmount < minDepositAmount || isGenerating}
+              className={`flex-1 px-5 py-3 rounded-xl font-medium transition-all duration-300 ${
+                numericAmount >= minDepositAmount && !isGenerating
+                  ? "bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white shadow-lg"
+                  : "bg-gray-300 dark:bg-slate-800 text-gray-500 dark:text-gray-600 cursor-not-allowed"
+              }`}
+            >
+              {isGenerating ? "Đang tạo mã QR..." : "Tạo mã QR"}
+            </button>
+          )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

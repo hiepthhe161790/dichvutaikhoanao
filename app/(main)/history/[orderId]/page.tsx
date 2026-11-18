@@ -6,6 +6,7 @@ import { ChevronLeftIcon } from "@heroicons/react/24/solid";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
+import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
 
 interface AccountData {
   username: string;
@@ -52,9 +53,13 @@ export default function OrderDetailPage() {
 
         const data = await response.json();
         
-        // Extract accounts from API response
-        const accounts = data.accounts || [data.account] || [];
-        setAccountsData(accounts);
+        // Extract accounts safely from API response
+        const rawAccounts = Array.isArray(data.accounts) && data.accounts.length > 0
+          ? data.accounts
+          : data.account
+          ? [data.account]
+          : [];
+        setAccountsData(rawAccounts.filter(Boolean));
         setOrderSource(data.source || 'internal');
       } catch (error) {
         console.error("Error fetching order:", error);
@@ -231,6 +236,7 @@ export default function OrderDetailPage() {
   };
 
   return (
+    <ProtectedRoute>
     <div className="p-4 lg:p-6 space-y-6 max-w-7xl mx-auto">
       {/* Breadcrumb */}
       <Link
@@ -284,7 +290,7 @@ export default function OrderDetailPage() {
             <option value={50}>50</option>
           </select>
           <span className="text-sm text-gray-700 dark:text-gray-300 whitespace-nowrap">
-            entries
+            dòng / trang
           </span>
         </div>
       </div>
@@ -381,11 +387,11 @@ export default function OrderDetailPage() {
                       className="hover:bg-gray-50 dark:hover:bg-slate-800/50 transition-colors"
                     >
                       <td className="px-6 py-4 text-gray-900 dark:text-gray-100 font-medium">
-                        {item.index}
+                        {item.index + 1}
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex flex-col gap-3">
-                          <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 bg-white dark:bg-slate-800 p-4 rounded-lg border border-gray-100 dark:border-slate-700 shadow-sm">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3 bg-white dark:bg-slate-800 p-4 rounded-lg border border-gray-100 dark:border-slate-700 shadow-sm">
                             <div className="flex flex-col">
                               <span className="text-xs text-gray-500 dark:text-gray-400 font-semibold uppercase tracking-wider mb-1">Tài khoản</span>
                               <span className="font-mono text-sm text-gray-900 dark:text-gray-100 break-all bg-gray-50 dark:bg-slate-900 p-1.5 rounded">{item.account.username || 'N/A'}</span>
@@ -462,7 +468,7 @@ export default function OrderDetailPage() {
       {/* Pagination */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white dark:bg-slate-900 p-4 rounded-lg border border-gray-200 dark:border-slate-700">
         <div className="text-sm text-gray-600 dark:text-gray-400">
-          Hiển thị <span className="font-semibold">{(currentPage - 1) * pageSize + 1}</span> đến{" "}
+          Hiển thị <span className="font-semibold">{sortedData.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}</span> đến{" "}
           <span className="font-semibold">
             {Math.min(currentPage * pageSize, sortedData.length)}
           </span>{" "}
@@ -479,7 +485,7 @@ export default function OrderDetailPage() {
           </button>
 
           {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-            const pageNum = currentPage - 2 + i;
+            const pageNum = Math.max(1, Math.min(currentPage - 2, totalPages - 4)) + i;
             if (pageNum > 0 && pageNum <= totalPages) {
               return (
                 <button
@@ -499,8 +505,8 @@ export default function OrderDetailPage() {
           })}
 
           <button
-            onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
-            disabled={currentPage === totalPages}
+            onClick={() => setCurrentPage(Math.min(Math.max(1, totalPages), currentPage + 1))}
+            disabled={currentPage >= totalPages || totalPages === 0}
             className="px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             Sau
@@ -516,5 +522,6 @@ export default function OrderDetailPage() {
         </p>
       </div>
     </div>
+    </ProtectedRoute>
   );
 }

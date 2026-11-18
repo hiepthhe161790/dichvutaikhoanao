@@ -3,6 +3,7 @@
 import { useState, useEffect, useMemo, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
+import { useAuthContext } from "@/lib/context/AuthContext";
 import { toast } from "sonner";
 import { 
   ShoppingCartIcon, 
@@ -99,8 +100,10 @@ const provinces = [
 function OrderPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const activeTab = searchParams.get("tab") || "order"; // Mặc định là order
-  const [viewMode, setViewMode] = useState<"create" | "list">("create");
+  const { refreshBalance } = useAuthContext();
+  const activeTab = searchParams.get("tab") || "order";
+  const initialView = searchParams.get("view") === "list" ? "list" : "create";
+  const [viewMode, setViewMode] = useState<"create" | "list">(initialView);
   
   // Pricing data from API
   const [serviceTypes, setServiceTypes] = useState<ServiceType[]>([]);
@@ -230,13 +233,13 @@ function OrderPageContent() {
     }
   };
 
-  // Check if current service requires shipping info
-  const requiresShipping = serviceType.includes("order") || serviceType.includes("buff");
+  // Check if current service requires shipping info (only order-on-behalf, not social buff)
+  const requiresShipping = serviceType.includes("order");
 
   // Lọc danh sách dịch vụ hiển thị theo tab trên URL (?tab=order hoặc ?tab=buff)
   const filteredServiceTypes = useMemo(() => {
     return serviceTypes.filter(service => {
-      const isShippingService = service.id.includes("order") || service.id.includes("buff");
+      const isShippingService = service.id.includes("order");
       if (activeTab === "order") {
         return isShippingService;
       } else {
@@ -409,6 +412,10 @@ function OrderPageContent() {
         duration: 5000,
       });
 
+      try {
+        await refreshBalance();
+      } catch {}
+
       // Reset form (không reset shipping info để dùng lại)
       setServiceType("");
       setServer("");
@@ -455,7 +462,7 @@ function OrderPageContent() {
             <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
               {activeTab === "order" 
                 ? "Tạo đơn hàng đặt hộ vận chuyển cho Shopee, Lazada" 
-                : "Tăng lượt theo dõi, lượt thích, lượt xem cho shop Shopee, Lazada"}
+                : "Tăng lượt theo dõi, lượt thích, lượt xem cho TikTok, Shopee, Lazada, Facebook"}
             </p>
           </div>
         </div>
@@ -506,10 +513,10 @@ function OrderPageContent() {
               </div>
 
               {/* Form Content */}
-              <div className="p-6 lg:p-8 space-y-6">
-                <div className="grid grid-cols-10 gap-4">
+              <div className="p-4 sm:p-6 lg:p-8 space-y-6">
+                <div className="grid grid-cols-1 md:grid-cols-10 gap-4">
                   {/* Service Type Selection */}
-                  <div className="space-y-2 col-span-7">
+                  <div className="space-y-2 md:col-span-7">
                     <Label htmlFor="service-type" className="text-gray-700 dark:text-gray-300">
                       Chọn loại dịch vụ <span className="text-red-500">*</span>
                     </Label>
@@ -532,7 +539,7 @@ function OrderPageContent() {
                   </div>
 
                   {/* Server Selection */}
-                  <div className="space-y-2 col-span-3">
+                  <div className="space-y-2 md:col-span-3">
                     <Label htmlFor="server" className="text-gray-700 dark:text-gray-300">
                       Chọn máy chủ <span className="text-red-500">*</span>
                     </Label>
@@ -595,8 +602,8 @@ function OrderPageContent() {
                       </div>
                       
                       {/* Item Body (Inputs Grid) */}
-                      <div className="grid grid-cols-4 gap-3">
-                        <div className="col-span-3 space-y-1.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                        <div className="sm:col-span-3 space-y-1.5">
                           <Label htmlFor={`url-${link.id}`} className="text-xs font-semibold text-gray-600 dark:text-gray-400">
                             Nhập link sản phẩm/tài khoản <span className="text-red-500">*</span>
                           </Label>
@@ -610,15 +617,15 @@ function OrderPageContent() {
                             required
                           />
                         </div>
-                        <div className="col-span-1 space-y-1.5">
+                        <div className="sm:col-span-1 space-y-1.5">
                           <Label htmlFor={`qty-${link.id}`} className="text-xs font-semibold text-gray-600 dark:text-gray-400">
                             Số lượng <span className="text-red-500">*</span>
                           </Label>
                           <Input
                             id={`qty-${link.id}`}
                             type="number"
-                            placeholder="100"
-                            min="100"
+                            placeholder={String(serviceTypes.find(s => s.id === serviceType)?.minQuantity || 100)}
+                            min={serviceTypes.find(s => s.id === serviceType)?.minQuantity || 100}
                             value={link.quantity}
                             onChange={(e) => handleLinkChange(link.id, "quantity", e.target.value)}
                             className="bg-white dark:bg-slate-900 rounded-xl mt-0"

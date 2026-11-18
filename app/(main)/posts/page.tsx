@@ -7,41 +7,46 @@ export const revalidate = 30;
 export const dynamic = "force-dynamic";
 
 export default async function PostsPage() {
-  // 1. Kết nối cơ sở dữ liệu trên server
-  await connectDB();
+  try {
+    await connectDB();
 
-  // 2. Lấy danh sách danh mục duy nhất từ các bài viết đã xuất bản
-  const allCategoriesRaw = await Post.find({ isPublished: true })
-    .select("category")
-    .lean();
-  const categories = [...new Set(allCategoriesRaw.map((post: any) => post.category))];
+    const allCategoriesRaw = await Post.find({ isPublished: true })
+      .select("category")
+      .lean();
+    const categories = [...new Set(allCategoriesRaw.map((post: any) => post.category))];
 
-  // 3. Lấy số lượng bài viết để phân trang
-  const total = await Post.countDocuments({ isPublished: true });
+    const total = await Post.countDocuments({ isPublished: true });
 
-  // 4. Lấy 12 bài viết đầu tiên để nạp sẵn cho trang chủ blog
-  const postsRaw = await Post.find({ isPublished: true })
-    .sort({ publishedAt: -1 })
-    .limit(12)
-    .select("title excerpt author category tags slug image publishedAt createdAt")
-    .lean();
+    const postsRaw = await Post.find({ isPublished: true })
+      .sort({ publishedAt: -1 })
+      .limit(12)
+      .select("title excerpt author category tags slug image publishedAt createdAt")
+      .lean();
 
-  // 5. Tuần tự hóa dữ liệu từ Mongoose sang JSON thuần
-  const posts = JSON.parse(JSON.stringify(postsRaw));
+    const posts = JSON.parse(JSON.stringify(postsRaw));
 
-  const pagination = {
-    total,
-    page: 1,
-    limit: 12,
-    totalPages: Math.ceil(total / 12),
-  };
+    const pagination = {
+      total,
+      page: 1,
+      limit: 12,
+      totalPages: Math.ceil(total / 12),
+    };
 
-  // 6. Trả về giao diện nạp sẵn dữ liệu tức thì
-  return (
-    <PostsClient
-      initialPosts={posts}
-      initialCategories={categories}
-      initialPagination={pagination}
-    />
-  );
+    return (
+      <PostsClient
+        initialPosts={posts}
+        initialCategories={categories}
+        initialPagination={pagination}
+      />
+    );
+  } catch (error) {
+    console.error("PostsPage error:", error);
+    return (
+      <PostsClient
+        initialPosts={[]}
+        initialCategories={[]}
+        initialPagination={{ total: 0, page: 1, limit: 12, totalPages: 0 }}
+      />
+    );
+  }
 }

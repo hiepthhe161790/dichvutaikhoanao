@@ -1,7 +1,7 @@
 import jwt from 'jsonwebtoken';
 import { cookies } from 'next/headers';
 
-// Get JWT secret and enforce it exists (fail-fast)
+// Get JWT secret and enforce it exists (fail-fast, zero fallback)
 function getJWTSecret(): string {
   const secret = process.env.JWT_SECRET;
   if (!secret) {
@@ -14,6 +14,7 @@ function getJWTSecret(): string {
 }
 
 const JWT_EXPIRES_IN = '7d';
+const COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60; // 7 days aligned with JWT_EXPIRES_IN
 
 export interface JWTPayload {
   userId: string;
@@ -41,7 +42,7 @@ export function verifyToken(token: string): JWTPayload | null {
   }
 }
 
-// Lấy token từ cookies
+// Lấy token từ cookies (Server Component / Route Handler)
 export async function getTokenFromCookies(): Promise<string | null> {
   try {
     const cookieStore = await cookies();
@@ -56,7 +57,13 @@ export async function getTokenFromCookies(): Promise<string | null> {
 export async function setTokenCookie(token: string, rememberMe: boolean = true): Promise<void> {
   try {
     const cookieStore = await cookies();
-    const cookieOptions: any = {
+    const cookieOptions: {
+      httpOnly: boolean;
+      secure: boolean;
+      sameSite: 'lax';
+      path: string;
+      maxAge?: number;
+    } = {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
@@ -64,10 +71,10 @@ export async function setTokenCookie(token: string, rememberMe: boolean = true):
     };
 
     if (rememberMe) {
-      cookieOptions.maxAge = 30 * 24 * 60 * 60; // 30 days
+      cookieOptions.maxAge = COOKIE_MAX_AGE_SECONDS;
     }
 
-    await cookieStore.set('auth_token', token, cookieOptions);
+    cookieStore.set('auth_token', token, cookieOptions);
   } catch (error) {
     console.error('Set token cookie error:', error);
   }

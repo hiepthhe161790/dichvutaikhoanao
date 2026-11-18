@@ -1,13 +1,11 @@
 import { MetadataRoute } from 'next';
 import { connectDB } from '@/lib/db';
-import Category from '@/lib/models/Category';
-import Product from '@/lib/models/Product';
+import Post from '@/lib/models/Post';
 import mongoose from 'mongoose';
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://tainguyen247.io.vn';
 
-  // Static pages
   const staticPages: MetadataRoute.Sitemap = [
     {
       url: `${baseUrl}`,
@@ -16,22 +14,22 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 1,
     },
     {
-      url: `${baseUrl}/buy`,
+      url: `${baseUrl}/tai-khoan-ao`,
       lastModified: new Date(),
-      changeFrequency: 'daily',
+      changeFrequency: 'weekly',
       priority: 0.9,
     },
     {
       url: `${baseUrl}/posts`,
       lastModified: new Date(),
       changeFrequency: 'weekly',
-      priority: 0.7,
+      priority: 0.8,
     },
     {
       url: `${baseUrl}/faq`,
       lastModified: new Date(),
       changeFrequency: 'monthly',
-      priority: 0.6,
+      priority: 0.7,
     },
     {
       url: `${baseUrl}/contact`,
@@ -42,59 +40,52 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     {
       url: `${baseUrl}/api-docs`,
       lastModified: new Date(),
-      changeFrequency: 'never',
+      changeFrequency: 'monthly',
+      priority: 0.6,
+    },
+    {
+      url: `${baseUrl}/terms`,
+      lastModified: new Date(),
+      changeFrequency: 'monthly',
       priority: 0.5,
     },
     {
-      url: `${baseUrl}/order`,
+      url: `${baseUrl}/privacy`,
       lastModified: new Date(),
-      changeFrequency: 'weekly',
-      priority: 0.6,
+      changeFrequency: 'monthly',
+      priority: 0.5,
     },
   ];
 
   try {
     const hasDBUrl = !!process.env.MONGODB_URI;
     if (!hasDBUrl) {
-      console.warn('[Sitemap] MONGODB_URI not configured during build time. Returning static pages only.');
       return staticPages;
     }
 
     const conn = await connectDB();
     if (!conn || mongoose.connection.readyState !== 1) {
-      console.warn('[Sitemap] Database connection failed or readyState is not connected. Returning static pages only.');
       return staticPages;
     }
 
-    // Fetch categories and products directly from database
-    const dbQueryPromise = (async () => {
-      const categories = await Category.find({ status: 'active' }).select('_id updatedAt').lean();
-      const products = await Product.find({ status: 'available' }).select('_id updatedAt').lean();
-      return { categories, products };
-    })();
+    const dbQueryPromise = Post.find({ isPublished: true })
+      .select('slug updatedAt publishedAt')
+      .lean();
 
-    // Race against a 4 seconds timeout to ensure build doesn't hang
-    const timeoutPromise = new Promise<{ categories: any[], products: any[] }>((_, reject) =>
+    const timeoutPromise = new Promise<any[]>((_, reject) =>
       setTimeout(() => reject(new Error('Sitemap DB query timeout')), 4000)
     );
 
-    const { categories, products } = await Promise.race([dbQueryPromise, timeoutPromise]);
+    const posts = await Promise.race([dbQueryPromise, timeoutPromise]);
 
-    const categoryPages: MetadataRoute.Sitemap = categories.map((cat: any) => ({
-      url: `${baseUrl}/buy?category=${cat._id.toString()}`,
-      lastModified: new Date(cat.updatedAt || new Date()),
-      changeFrequency: 'daily',
-      priority: 0.8,
-    }));
-
-    const productPages: MetadataRoute.Sitemap = products.map((product: any) => ({
-      url: `${baseUrl}/buy#product-${product._id.toString()}`,
-      lastModified: new Date(product.updatedAt || new Date()),
+    const postPages: MetadataRoute.Sitemap = posts.map((post: any) => ({
+      url: `${baseUrl}/posts/${post.slug}`,
+      lastModified: new Date(post.updatedAt || post.publishedAt || new Date()),
       changeFrequency: 'weekly',
       priority: 0.7,
     }));
 
-    return [...staticPages, ...categoryPages, ...productPages];
+    return [...staticPages, ...postPages];
   } catch (error) {
     console.error('Error generating sitemap dynamically, returning static pages only:', error);
     return staticPages;

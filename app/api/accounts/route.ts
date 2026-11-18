@@ -1,11 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Account from '@/lib/models/Account';
 import Product from '@/lib/models/Product';
 
-// GET /api/accounts?productId=xxx&page=1&limit=50&status=available
+// GET /api/accounts - Restricted to Admin / Staff only (prevents customers from scraping unsold inventory)
 export async function GET(request: NextRequest) {
   try {
+    const role = request.headers.get('x-user-role');
+    if (role !== 'admin' && role !== 'staff') {
+      return NextResponse.json(
+        { success: false, error: 'Forbidden - Admin or Staff access required' },
+        { status: 403 }
+      );
+    }
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -16,19 +25,18 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const productId = searchParams.get('productId');
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '50');
+    const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(searchParams.get('limit') || '50', 10) || 50));
     const status = searchParams.get('status');
 
-    if (!productId) {
+    if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
       return NextResponse.json(
-        { success: false, error: 'Missing productId' },
+        { success: false, error: 'Missing or invalid productId' },
         { status: 400 }
       );
     }
 
-    // Kiểm tra product tồn tại
-    const product = await Product.findById(productId);
+    const product = await Product.findById(productId).lean();
     if (!product) {
       return NextResponse.json(
         { success: false, error: 'Product not found' },
@@ -36,18 +44,20 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Build query
-    const query: any = { productId };
+    const query: Record<string, unknown> = { productId };
     if (status) {
       query.status = status;
     }
 
-    const total = await Account.countDocuments(query);
-    const accounts = await Account.find(query)
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .sort({ createdAt: -1 })
-      .select('-password -emailPassword -additionalInfo'); // Ẩn thông tin nhạy cảm
+    const [total, accounts] = await Promise.all([
+      Account.countDocuments(query),
+      Account.find(query)
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .sort({ createdAt: -1 })
+        .select('-password -emailPassword -additionalInfo -raw')
+        .lean(),
+    ]);
 
     return NextResponse.json({
       success: true,

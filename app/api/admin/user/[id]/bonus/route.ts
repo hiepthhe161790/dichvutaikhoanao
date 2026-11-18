@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import User from '@/lib/models/User';
+import { getTokenFromCookies } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
 
 // PATCH /api/admin/user/[id]/bonus - Update user bonus percentage
 export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
-    await connectDB();
-
-    // Verify admin authorization
-    const token = request.headers.get('cookie')?.split('token=')[1]?.split(';')[0];
+    const token = getTokenFromCookies(request);
     if (!token) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized' },
@@ -18,21 +17,36 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
     }
 
     const decoded = verifyToken(token);
-    if (!decoded || decoded.role !== 'admin') {
+    if (!decoded) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid token' },
+        { status: 401 }
+      );
+    }
+
+    if (decoded.role !== 'admin') {
       return NextResponse.json(
         { success: false, error: 'Only admin can update bonus percentage' },
         { status: 403 }
       );
     }
 
-    const body = await request.json();
     const { id } = await context.params;
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid user ID' },
+        { status: 400 }
+      );
+    }
+
+    await connectDB();
+
+    const body = await request.json();
     const { bonusPercentage } = body;
 
-    // Validate bonus percentage
-    if (typeof bonusPercentage !== 'number') {
+    if (typeof bonusPercentage !== 'number' || !Number.isFinite(bonusPercentage)) {
       return NextResponse.json(
-        { success: false, error: 'bonusPercentage must be a number' },
+        { success: false, error: 'bonusPercentage must be a finite number' },
         { status: 400 }
       );
     }
@@ -44,10 +58,9 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       );
     }
 
-    // Update user bonus percentage
     const user = await User.findByIdAndUpdate(
       id,
-      { bonusPercentage },
+      { $set: { bonusPercentage } },
       { new: true }
     );
 
@@ -58,8 +71,6 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
       );
     }
 
-    console.log(`✅ Admin updated bonus for user ${id}: ${bonusPercentage}%`);
-
     return NextResponse.json({
       success: true,
       message: `Bonus percentage updated to ${bonusPercentage}%`,
@@ -67,8 +78,8 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
         userId: user._id,
         fullName: user.fullName,
         email: user.email,
-        bonusPercentage: user.bonusPercentage
-      }
+        bonusPercentage: user.bonusPercentage,
+      },
     });
   } catch (error) {
     console.error('Error updating bonus:', error);

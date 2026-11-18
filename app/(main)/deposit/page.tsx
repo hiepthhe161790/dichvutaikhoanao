@@ -30,22 +30,26 @@ export default function DepositPage() {
     setIsModalOpen(false);
   };
 
-  const handleCreateInvoice = (amount: number) => {
-    toast.success("Tạo hóa đơn thành công!", {
-      description: `Số tiền: ${amount.toLocaleString("vi-VN")} VNĐ. Vui lòng chuyển khoản đúng nội dung.`,
+  const handleAutoDepositSuccess = (amount: number) => {
+    toast.success("Nạp tiền thành công!", {
+      description: `Hệ thống đã ghi nhận ${amount.toLocaleString("vi-VN")} VNĐ và cộng vào ví của bạn.`,
       duration: 5000,
     });
     setIsModalOpen(false);
   };
 
+  const handleManualDepositSubmitted = (amount: number) => {
+    toast.success("Đã gửi yêu cầu nạp tiền!", {
+      description: `Số tiền: ${amount.toLocaleString("vi-VN")} VNĐ. Admin sẽ đối soát và cộng vào ví trong ít phút.`,
+      duration: 5000,
+    });
+  };
+
   const handlePaymentSuccess = async () => {
-    // Direct balance refresh from API
-    console.log('💳 Payment success callback, refreshing balance...');
     try {
       await refreshBalance();
-      console.log('✅ Balance refreshed successfully');
     } catch (error) {
-      console.error('❌ Error refreshing balance:', error);
+      console.error("Error refreshing balance:", error);
       throw error;
     }
   };
@@ -227,7 +231,7 @@ export default function DepositPage() {
         <DepositModal
           isOpen={isModalOpen}
           onClose={handleCloseModal}
-          onCreateInvoice={handleCreateInvoice}
+          onCreateInvoice={handleAutoDepositSuccess}
           onPaymentSuccess={handlePaymentSuccess}
         />
 
@@ -235,7 +239,7 @@ export default function DepositPage() {
         <ManualDepositModal
           isOpen={isManualModalOpen}
           onClose={() => setIsManualModalOpen(false)}
-          onCreateInvoice={handleCreateInvoice}
+          onCreateInvoice={handleManualDepositSubmitted}
         />
       </div>
     </ProtectedRoute>

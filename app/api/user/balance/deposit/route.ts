@@ -1,16 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import axios from 'axios';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Invoice from '@/lib/models/Invoice';
 import User from '@/lib/models/User';
 import Settings from '@/lib/models/Settings';
+import BankAccount from '@/lib/models/BankAccount';
 import { resend } from '@/lib/resend';
 import { calculateBonusPercentage } from '@/lib/utils/bonus-utils';
 import { logAction } from '@/lib/utils/logger';
 import { sendTelegramAlert } from '@/lib/notifications/telegram';
 
-
+const MIN_DEPOSIT_AMOUNT = 10_000;
+const MAX_DEPOSIT_AMOUNT = 500_000_000;
 
 export async function POST(request: NextRequest) {
   try {
@@ -25,17 +28,32 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { amount, method = 'payos', bankAccountId } = body;
 
-    const numericAmount = parseInt(amount);
-    if (isNaN(numericAmount) || numericAmount < 10000) {
+    if (method !== 'payos' && method !== 'manual') {
       return NextResponse.json(
-        { success: false, error: 'Số tiền nạp tối thiểu là 10.000 VNĐ' },
+        { success: false, error: 'Phương thức thanh toán không hợp lệ' },
+        { status: 400 }
+      );
+    }
+
+    const numericAmount =
+      typeof amount === 'number' ? amount : Number(String(amount ?? '').trim());
+
+    if (
+      !Number.isSafeInteger(numericAmount) ||
+      numericAmount < MIN_DEPOSIT_AMOUNT ||
+      numericAmount > MAX_DEPOSIT_AMOUNT
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Số tiền nạp phải là số nguyên từ ${MIN_DEPOSIT_AMOUNT.toLocaleString('vi-VN')} đến ${MAX_DEPOSIT_AMOUNT.toLocaleString('vi-VN')} VNĐ`,
+        },
         { status: 400 }
       );
     }
 
     await connectDB();
 
-    // Check user active status
     const user = await User.findById(userId);
     if (!user) {
       return NextResponse.json(
@@ -46,28 +64,43 @@ export async function POST(request: NextRequest) {
 
     if (user.status !== 'active') {
       return NextResponse.json(
-        { success: false, error: 'User is inactive or blocked' },
+        { success: false, error: 'Tài khoản của bạn đã bị khóa hoặc chưa kích hoạt' },
         { status: 403 }
       );
     }
 
-    // Calculate bonus amount
+    if (method === 'manual' && bankAccountId) {
+      if (!mongoose.Types.ObjectId.isValid(bankAccountId)) {
+        return NextResponse.json(
+          { success: false, error: 'Tài khoản ngân hàng không hợp lệ' },
+          { status: 400 }
+        );
+      }
+      const bankExists = await BankAccount.exists({ _id: bankAccountId, isActive: true });
+      if (!bankExists) {
+        return NextResponse.json(
+          { success: false, error: 'Tài khoản ngân hàng không tồn tại hoặc đang tạm ngưng' },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Calculate integer bonus amount
     const tierBonusPercent = calculateBonusPercentage(numericAmount);
     const adminBonusPercent = user.bonusPercentage || 0;
     const bonusPercent = Math.max(tierBonusPercent, adminBonusPercent);
-    const bonusAmount = (numericAmount * bonusPercent) / 100;
+    const bonusAmount = Math.floor((numericAmount * bonusPercent) / 100);
+    const totalAmount = numericAmount + bonusAmount;
 
-    // Generate unique orderCode (timestamp in seconds + random 4 digits)
-    let orderCode = Math.floor(Date.now() / 1000) * 10000 + Math.floor(Math.random() * 10000);
-    let exists = await Invoice.findOne({ orderCode });
+    // Generate unique orderCode using CSPRNG
+    let orderCode = Math.floor(Date.now() / 1000) * 10000 + crypto.randomInt(0, 10000);
+    let exists = await Invoice.exists({ orderCode });
     while (exists) {
-      orderCode = Math.floor(Date.now() / 1000) * 10000 + Math.floor(Math.random() * 10000);
-      exists = await Invoice.findOne({ orderCode });
+      orderCode = Math.floor(Date.now() / 1000) * 10000 + crypto.randomInt(0, 10000);
+      exists = await Invoice.exists({ orderCode });
     }
 
-    const description = `nap tien ${orderCode}`;
-    let safeDescription = description;
-    if (safeDescription.length > 25) safeDescription = safeDescription.slice(0, 25);
+    const safeDescription = `nap tien ${orderCode}`.slice(0, 25);
 
     let checkoutUrl = '';
     let qrCode = '';
@@ -80,33 +113,37 @@ export async function POST(request: NextRequest) {
       if (!checksumKey || !clientId || !apiKey) {
         console.error('Missing PayOS config in environment variables');
         return NextResponse.json(
-          { success: false, error: 'Missing PayOS configuration on server' },
+          { success: false, error: 'Cấu hình cổng thanh toán PayOS chưa đầy đủ' },
           { status: 500 }
         );
       }
 
-      // Determine cancelUrl and returnUrl based on APP URL or fallback origin
-      const origin = request.headers.get('origin') || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-      const cancelUrl = `${origin}/deposit?status=cancelled`;
-      const returnUrl = `${origin}/deposit?status=success`;
+      const appBaseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
+      const cancelUrl = `${appBaseUrl}/deposit?status=cancelled`;
+      const returnUrl = `${appBaseUrl}/deposit?status=success`;
 
       const rawData = `amount=${numericAmount}&cancelUrl=${cancelUrl}&description=${safeDescription}&orderCode=${orderCode}&returnUrl=${returnUrl}`;
       const signature = crypto.createHmac('sha256', checksumKey).update(rawData).digest('hex');
 
       try {
-        const payosRes = await axios.post('https://api-merchant.payos.vn/v2/payment-requests', {
-          orderCode,
-          amount: numericAmount,
-          description: safeDescription,
-          cancelUrl,
-          returnUrl,
-          signature
-        }, {
-          headers: {
-            'x-client-id': clientId,
-            'x-api-key': apiKey
+        const payosRes = await axios.post(
+          'https://api-merchant.payos.vn/v2/payment-requests',
+          {
+            orderCode,
+            amount: numericAmount,
+            description: safeDescription,
+            cancelUrl,
+            returnUrl,
+            signature,
+          },
+          {
+            headers: {
+              'x-client-id': clientId,
+              'x-api-key': apiKey,
+            },
+            timeout: 15000,
           }
-        });
+        );
 
         if (payosRes.data && payosRes.data.data) {
           checkoutUrl = payosRes.data.data.checkoutUrl;
@@ -123,35 +160,32 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Create invoice record in database
     const invoice = new Invoice({
       userId: user._id.toString(),
       orderCode,
       amount: numericAmount,
       bonus: bonusAmount,
-      totalAmount: numericAmount + bonusAmount,
+      totalAmount,
       status: 'pending',
       description: safeDescription,
-      paymentMethod: method === 'payos' ? 'payos' : 'manual',
+      paymentMethod: method,
       ...(bankAccountId && { bankAccountId }),
-      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days
+      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
       ...(qrCode && { qrCode }),
       ...(checkoutUrl && { checkoutUrl }),
     });
 
     const savedInvoice = await invoice.save();
 
-    // Trigger email notification for manual deposit
     if (method === 'manual' && resend) {
       (async () => {
         try {
-          const settings = await Settings.findOne();
+          const settings = await Settings.findOne().lean<{ platformEmail?: string }>();
           if (settings && settings.platformEmail) {
             const userDisplay = `${user.fullName} (${user.email})`;
             const emailName = process.env.EMAIL_NAME || 'Admin Notification';
             const emailSender = process.env.EMAIL_VERIFIED_SENDER || 'onboarding@resend.dev';
-            
-            console.log('\n--- SENDING NOTIFICATION EMAIL ---');
+
             await resend.emails.send({
               from: `${emailName} <${emailSender}>`,
               to: [settings.platformEmail],
@@ -164,7 +198,7 @@ export async function POST(request: NextRequest) {
                 <p><strong>Nội dung CK:</strong> ${safeDescription}</p>
                 <br/>
                 <p>Vui lòng kiểm tra tài khoản ngân hàng và duyệt yêu cầu trên trang Quản trị.</p>
-              `
+              `,
             });
           }
         } catch (emailError) {
@@ -173,7 +207,6 @@ export async function POST(request: NextRequest) {
       })();
     }
 
-    // Ghi audit log tạo yêu cầu nạp tiền
     await logAction({
       action: method === 'payos' ? 'create_deposit_payos' : 'create_deposit_manual',
       actor: user._id.toString(),
@@ -182,14 +215,15 @@ export async function POST(request: NextRequest) {
       targetId: savedInvoice._id.toString(),
       changes: [
         { field: 'amount', oldValue: 0, newValue: numericAmount },
-        { field: 'method', oldValue: '', newValue: method }
+        { field: 'bonus', oldValue: 0, newValue: bonusAmount },
+        { field: 'method', oldValue: '', newValue: method },
       ],
-      status: 'success'
+      status: 'success',
     });
 
-    // Bắn thông báo Telegram Alert bất đồng bộ
     (async () => {
-      const telegramMessage = `<b>💰 Yêu cầu nạp tiền mới</b>\n` +
+      const telegramMessage =
+        `<b>💰 Yêu cầu nạp tiền mới</b>\n` +
         `• <b>Người dùng:</b> ${user.fullName} (${user.email})\n` +
         `• <b>Mã hóa đơn:</b> <code>${orderCode}</code>\n` +
         `• <b>Số tiền:</b> ${numericAmount.toLocaleString('vi-VN')} VNĐ\n` +
@@ -205,14 +239,13 @@ export async function POST(request: NextRequest) {
         orderCode,
         amount: numericAmount,
         bonus: bonusAmount,
-        totalAmount: numericAmount + bonusAmount,
+        totalAmount,
         status: 'pending',
         checkoutUrl,
         qrCode,
-        invoiceId: savedInvoice._id
-      }
+        invoiceId: savedInvoice._id,
+      },
     });
-
   } catch (error) {
     console.error('Deposit endpoint error:', error);
     return NextResponse.json(

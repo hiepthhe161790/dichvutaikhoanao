@@ -1,13 +1,40 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Account from '@/lib/models/Account';
 import Product from '@/lib/models/Product';
 import { logAdminAction } from '@/lib/admin-logger';
 import { encrypt } from '@/lib/encryption';
+import { getTokenFromCookies } from '@/lib/auth';
+import { verifyToken } from '@/lib/jwt';
+import { hasApiAccess, Role } from '@/lib/config/permissions';
 
-// POST /api/accounts/upload - Upload tài khoản từ file text
+function verifyAccountsAccess(request: NextRequest) {
+  const token = getTokenFromCookies(request);
+  const decoded = token ? verifyToken(token) : null;
+  if (!decoded) {
+    return NextResponse.json(
+      { success: false, error: 'Unauthorized' },
+      { status: 401 }
+    );
+  }
+
+  if (!hasApiAccess(decoded.role as Role, '/api/admin/accounts')) {
+    return NextResponse.json(
+      { success: false, error: 'Forbidden' },
+      { status: 403 }
+    );
+  }
+
+  return null;
+}
+
+// POST /api/admin/accounts/upload - Upload tài khoản từ file text
 export async function POST(request: NextRequest) {
   try {
+    const authError = verifyAccountsAccess(request);
+    if (authError) return authError;
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -17,17 +44,15 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { productId, accountData, separator = '|', format } = body;
+    const { productId, accountData, separator = '|' } = body;
 
-    if (!productId || !accountData) {
+    if (!productId || !mongoose.Types.ObjectId.isValid(productId) || typeof accountData !== 'string' || !accountData.trim()) {
       return NextResponse.json(
-        { success: false, error: 'Missing productId or accountData' },
+        { success: false, error: 'Missing or invalid productId or accountData' },
         { status: 400 }
       );
     }
 
-    // Kiểm tra product tồn tại
-    // Sử dụng _id thay vì id, productId là _id
     const product = await Product.findById(productId);
     if (!product) {
       return NextResponse.json(
@@ -36,9 +61,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Parse dữ liệu account từ định dạng của sản phẩm (hoặc fallback mặc định)
-    const formatToUse = product.importFormat || "username|password|phone|email|emailPassword";
-    const accounts = parseAccountData(accountData, separator, formatToUse);
+    const formatToUse = product.importFormat || 'username|password|phone|email|emailPassword';
+    const accounts = parseAccountData(accountData, typeof separator === 'string' && separator ? separator : '|', formatToUse);
 
     if (accounts.length === 0) {
       return NextResponse.json(
@@ -47,7 +71,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Thêm productId và accountType vào mỗi account, đồng thời mã hóa thông tin nhạy cảm
     const accountsToInsert = accounts.map((acc) => ({
       ...acc,
       password: encrypt(acc.password),
@@ -58,45 +81,63 @@ export async function POST(request: NextRequest) {
       status: 'available',
     }));
 
-    console.log('DEBUG: First account to insert:', accountsToInsert[0]);
+    // Insert vào database và xử lý chính xác số lượng thành công khi gặp lỗi trùng lặp (MongoDB driver v6 / Mongoose 8)
+    let uploadedCount = 0;
+    try {
+      const inserted = await Account.insertMany(accountsToInsert, { ordered: false });
+      uploadedCount = inserted.length;
+    } catch (err: any) {
+      const isDuplicateBulkError =
+        err?.code === 11000 ||
+        (Array.isArray(err?.writeErrors) && err.writeErrors.every((we: any) => we?.code === 11000));
 
-    // Insert vào database
-    const result = await Account.insertMany(accountsToInsert, { ordered: false }).catch(
-      (err) => {
-        // Bỏ qua lỗi duplicate key
-        if (err.code === 11000) {
-          return err.result?.insertedDocs || [];
+      if (isDuplicateBulkError) {
+        if (Array.isArray(err?.insertedDocs)) {
+          uploadedCount = err.insertedDocs.length;
+        } else if (typeof err?.result?.insertedCount === 'number') {
+          uploadedCount = err.result.insertedCount;
+        } else if (typeof err?.result?.nInserted === 'number') {
+          uploadedCount = err.result.nInserted;
+        } else if (Array.isArray(err?.writeErrors)) {
+          uploadedCount = Math.max(0, accountsToInsert.length - err.writeErrors.length);
+        } else {
+          uploadedCount = 0;
         }
+      } else {
         throw err;
       }
-    );
+    }
 
-    // Cập nhật số lượng account trong product
     const availableCount = await Account.countDocuments({
       productId,
       status: 'available',
     });
 
+    const hasActiveExternalMappings =
+      Array.isArray(product.externalProductMappings) &&
+      product.externalProductMappings.some((m: any) => m.isActive !== false);
+
     await Product.findByIdAndUpdate(product._id, {
       availableCount,
       accountCount: availableCount,
-      status: availableCount > 0 ? 'available' : 'soldout',
+      status: availableCount > 0 || hasActiveExternalMappings ? 'available' : 'soldout',
     });
 
-    // Ghi nhận audit log
+    const duplicateCount = Math.max(0, accounts.length - uploadedCount);
+
     await logAdminAction(request, {
       action: 'create',
       resource: 'account',
-      description: `Đã nạp thành công ${result.length || 0} tài khoản (trùng lặp/lỗi: ${accounts.length - (result.length || 0)}) cho sản phẩm [${product.title}].`
+      description: `Đã nạp thành công ${uploadedCount} tài khoản (trùng lặp/lỗi: ${duplicateCount}) cho sản phẩm [${product.title}].`,
     });
 
     return NextResponse.json(
       {
         success: true,
-        message: `Uploaded ${result.length} accounts successfully`,
+        message: `Uploaded ${uploadedCount} accounts successfully`,
         data: {
-          uploaded: result.length,
-          duplicates: accounts.length - result.length,
+          uploaded: uploadedCount,
+          duplicates: duplicateCount,
           totalAvailable: availableCount,
         },
       },
@@ -111,26 +152,26 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// Helper function để parse account data
 function parseAccountData(
   data: string,
   separator: string = '|',
   format?: string
 ): any[] {
-  const lines = data.split('\n').filter((line) => line.trim());
+  const lines = data.split(/\r?\n/).filter((line) => line.trim());
   const accounts: any[] = [];
 
-  const formatStr = format || "username|password|phone|email|emailPassword";
+  const formatStr = format || 'username|password|phone|email|emailPassword';
   const keys = formatStr.split('|').map((k) => k.trim());
 
   for (const line of lines) {
-    const parts = line.trim().split(separator).map((p) => p.trim());
+    const trimmedLine = line.trim();
+    const parts = trimmedLine.split(separator).map((p) => p.trim());
 
     if (parts.length === 0 || !parts[0]) continue;
 
     const account: any = {
       additionalInfo: {},
-      raw: line.trim(),
+      raw: trimmedLine,
     };
 
     keys.forEach((key, index) => {
@@ -162,7 +203,6 @@ function parseAccountData(
       }
     });
 
-    // Validate: ít nhất có username (hoặc email) và password
     if ((account.username || account.email) && account.password) {
       if (!account.username && account.email) {
         account.username = account.email;
@@ -174,9 +214,12 @@ function parseAccountData(
   return accounts;
 }
 
-// GET /api/accounts?productId=xxx&page=1&limit=50
+// GET /api/admin/accounts/upload?productId=xxx&page=1&limit=50
 export async function GET(request: NextRequest) {
   try {
+    const authError = verifyAccountsAccess(request);
+    if (authError) return authError;
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -187,22 +230,27 @@ export async function GET(request: NextRequest) {
 
     const { searchParams } = new URL(request.url);
     const productId = searchParams.get('productId');
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '50');
+    const rawPage = Number.parseInt(searchParams.get('page') || '1', 10);
+    const rawLimit = Number.parseInt(searchParams.get('limit') || '50', 10);
+    const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 200) : 50;
     const status = searchParams.get('status') || 'available';
 
-    if (!productId) {
+    if (!productId || !mongoose.Types.ObjectId.isValid(productId)) {
       return NextResponse.json(
-        { success: false, error: 'Missing productId' },
+        { success: false, error: 'Missing or invalid productId' },
         { status: 400 }
       );
     }
 
-    const total = await Account.countDocuments({ productId, status });
-    const accounts = await Account.find({ productId, status })
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .sort({ createdAt: -1 });
+    const [total, accounts] = await Promise.all([
+      Account.countDocuments({ productId, status }),
+      Account.find({ productId, status })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .sort({ createdAt: -1 })
+        .lean(),
+    ]);
 
     return NextResponse.json({
       success: true,

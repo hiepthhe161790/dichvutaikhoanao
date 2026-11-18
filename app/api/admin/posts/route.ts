@@ -2,11 +2,45 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Post from '@/lib/models/Post';
 import { getTokenFromCookies } from '@/lib/auth';
-import jwt from 'jsonwebtoken';
+import { verifyToken } from '@/lib/jwt';
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function verifyAdminRequest(request: NextRequest) {
+  const token = getTokenFromCookies(request);
+  if (!token) {
+    return NextResponse.json(
+      { success: false, error: 'Unauthorized' },
+      { status: 401 }
+    );
+  }
+
+  const decoded = verifyToken(token);
+  if (!decoded) {
+    return NextResponse.json(
+      { success: false, error: 'Invalid token' },
+      { status: 401 }
+    );
+  }
+
+  if (decoded.role !== 'admin') {
+    return NextResponse.json(
+      { success: false, error: 'Forbidden - Admin access required' },
+      { status: 403 }
+    );
+  }
+
+  return null;
+}
 
 // GET /api/admin/posts - Lấy tất cả posts (cho admin)
 export async function GET(request: NextRequest) {
   try {
+    const authError = verifyAdminRequest(request);
+    if (authError) return authError;
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -15,50 +49,37 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Verify admin token
-    const token = getTokenFromCookies(request);
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    try {
-      jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    } catch (error) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
-      );
-    }
-
     const { searchParams } = new URL(request.url);
     const category = searchParams.get('category');
-    const page = parseInt(searchParams.get('page') || '1');
-    const limit = parseInt(searchParams.get('limit') || '10');
-    const search = searchParams.get('search');
+    const rawPage = Number.parseInt(searchParams.get('page') || '1', 10);
+    const rawLimit = Number.parseInt(searchParams.get('limit') || '10', 10);
+    const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 10;
+    const search = searchParams.get('search')?.trim();
 
-    // Build query
-    const query: any = {};
+    const query: Record<string, unknown> = {};
 
     if (category) {
       query.category = category;
     }
 
     if (search) {
+      const safeRegex = escapeRegex(search);
       query.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { excerpt: { $regex: search, $options: 'i' } },
-        { content: { $regex: search, $options: 'i' } },
+        { title: { $regex: safeRegex, $options: 'i' } },
+        { excerpt: { $regex: safeRegex, $options: 'i' } },
+        { content: { $regex: safeRegex, $options: 'i' } },
       ];
     }
 
-    const total = await Post.countDocuments(query);
-    const posts = await Post.find(query)
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit);
+    const [total, posts] = await Promise.all([
+      Post.countDocuments(query),
+      Post.find(query)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+    ]);
 
     return NextResponse.json({
       success: true,
@@ -82,6 +103,9 @@ export async function GET(request: NextRequest) {
 // POST /api/admin/posts - Tạo post mới
 export async function POST(request: NextRequest) {
   try {
+    const authError = verifyAdminRequest(request);
+    if (authError) return authError;
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -90,38 +114,27 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Verify admin token
-    const token = getTokenFromCookies(request);
-    if (!token) {
-      return NextResponse.json(
-        { success: false, error: 'Unauthorized' },
-        { status: 401 }
-      );
-    }
-
-    try {
-      jwt.verify(token, process.env.JWT_SECRET || 'secret');
-    } catch (error) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
-      );
-    }
-
     const body = await request.json();
     const { title, content, excerpt, author, category, tags, slug, image, isPublished } = body;
 
-    // Validate input
-    if (!title || !content || !excerpt) {
+    if (
+      typeof title !== 'string' || !title.trim() ||
+      typeof content !== 'string' || !content.trim() ||
+      typeof excerpt !== 'string' || !excerpt.trim()
+    ) {
       return NextResponse.json(
         { success: false, error: 'Title, content, and excerpt are required' },
         { status: 400 }
       );
     }
 
-    // Check if slug exists
-    if (slug) {
-      const existingPost = await Post.findOne({ slug });
+    const normalizedSlug =
+      typeof slug === 'string' && slug.trim()
+        ? slug.trim()
+        : title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+    if (normalizedSlug) {
+      const existingPost = await Post.findOne({ slug: normalizedSlug }).lean();
       if (existingPost) {
         return NextResponse.json(
           { success: false, error: 'Slug already exists' },
@@ -134,12 +147,12 @@ export async function POST(request: NextRequest) {
       title: title.trim(),
       content: content.trim(),
       excerpt: excerpt.trim(),
-      author: author || 'Admin',
-      category: category || 'general',
-      tags: tags || [],
-      slug: slug || title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''),
-      image: image || undefined,
-      isPublished: isPublished || false,
+      author: typeof author === 'string' && author.trim() ? author.trim() : 'Admin',
+      category: typeof category === 'string' && category.trim() ? category.trim() : 'general',
+      tags: Array.isArray(tags) ? tags.filter((t): t is string => typeof t === 'string') : [],
+      slug: normalizedSlug,
+      image: typeof image === 'string' && image.trim() ? image.trim() : undefined,
+      isPublished: typeof isPublished === 'boolean' ? isPublished : false,
     });
 
     await post.save();

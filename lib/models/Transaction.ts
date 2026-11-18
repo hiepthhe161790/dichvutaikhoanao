@@ -1,12 +1,23 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export type TransactionType = 'deposit' | 'withdraw' | 'purchase' | 'refund';
+export type TransactionStatus = 'pending' | 'completed' | 'failed' | 'cancelled';
+export type TransactionMethod =
+  | 'bank'
+  | 'wallet'
+  | 'credit_card'
+  | 'crypto'
+  | 'payos'
+  | 'manual'
+  | 'card'
+  | 'system';
+
 export interface ITransaction extends Document {
-  // MongoDB _id sẽ tự sinh
   userId: mongoose.Types.ObjectId;
-  type: 'deposit' | 'withdraw' | 'purchase' | 'refund';
+  type: TransactionType;
   amount: number;
-  status: 'pending' | 'completed' | 'failed' | 'cancelled';
-  method: 'bank' | 'wallet' | 'credit_card' | 'crypto';
+  status: TransactionStatus;
+  method: TransactionMethod;
   description?: string;
   relatedOrderId?: mongoose.Types.ObjectId;
   balanceBefore: number;
@@ -36,12 +47,12 @@ const TransactionSchema: Schema = new Schema(
     status: { 
       type: String, 
       enum: ['pending', 'completed', 'failed', 'cancelled'],
-      default: 'pending',
+      default: 'completed',
       index: true
     },
     method: { 
       type: String, 
-      enum: ['bank', 'wallet', 'credit_card', 'crypto'],
+      enum: ['bank', 'wallet', 'credit_card', 'crypto', 'payos', 'manual', 'card', 'system'],
       required: true
     },
     description: { type: String },
@@ -64,6 +75,5 @@ const TransactionSchema: Schema = new Schema(
 // Indexes for fast queries
 TransactionSchema.index({ userId: 1, createdAt: -1 });
 TransactionSchema.index({ type: 1, status: 1 });
-TransactionSchema.index({ transactionId: 1 });
 
 export default mongoose.models.Transaction || mongoose.model<ITransaction>('Transaction', TransactionSchema);

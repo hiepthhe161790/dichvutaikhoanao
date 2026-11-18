@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import ServiceOrder from '@/lib/models/ServiceOrder';
-import User from '@/lib/models/User';
 import { getTokenFromCookies } from '@/lib/auth';
-import jwt from 'jsonwebtoken';
+import { verifyToken } from '@/lib/jwt';
 import mongoose from 'mongoose';
 
 // GET /api/service-orders/[orderId] - Lấy chi tiết đơn dịch vụ
@@ -20,7 +19,6 @@ export async function GET(
       );
     }
 
-    // Get user from token
     const token = getTokenFromCookies(request);
     if (!token) {
       return NextResponse.json(
@@ -29,18 +27,16 @@ export async function GET(
       );
     }
 
-    let userId: string;
-    let isAdmin = false;
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
-      userId = decoded.userId;
-      isAdmin = decoded.role === 'admin';
-    } catch (error) {
+    const decoded = verifyToken(token);
+    if (!decoded) {
       return NextResponse.json(
         { success: false, error: 'Invalid token' },
         { status: 401 }
       );
     }
+
+    const userId = decoded.userId;
+    const isAdmin = decoded.role === 'admin' || decoded.role === 'staff';
 
     const { orderId } = await params;
 
@@ -51,8 +47,10 @@ export async function GET(
       );
     }
 
-    const order = await ServiceOrder.findById(orderId)
-      .populate('userId', 'email username fullName phone');
+    const order = await ServiceOrder.findById(orderId).populate(
+      'userId',
+      'email username fullName phone'
+    );
 
     if (!order) {
       return NextResponse.json(
@@ -61,8 +59,11 @@ export async function GET(
       );
     }
 
-    // Check if user owns this order or is admin
-    if (!isAdmin && order.userId._id.toString() !== userId) {
+    const ownerId = (order.userId as any)?._id
+      ? (order.userId as any)._id.toString()
+      : order.userId?.toString();
+
+    if (!isAdmin && ownerId !== userId) {
       return NextResponse.json(
         { success: false, error: 'Forbidden' },
         { status: 403 }
@@ -71,9 +72,8 @@ export async function GET(
 
     return NextResponse.json({
       success: true,
-      data: order
+      data: order,
     });
-
   } catch (error) {
     console.error('Get service order error:', error);
     return NextResponse.json(
@@ -83,7 +83,7 @@ export async function GET(
   }
 }
 
-// PATCH /api/service-orders/[orderId] - Cập nhật trạng thái đơn (Admin only)
+// PATCH /api/service-orders/[orderId] - Cập nhật trạng thái đơn (Admin only; hoàn tiền phải qua /api/admin/service-orders)
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ orderId: string }> }
@@ -97,7 +97,6 @@ export async function PATCH(
       );
     }
 
-    // Get user from token
     const token = getTokenFromCookies(request);
     if (!token) {
       return NextResponse.json(
@@ -106,18 +105,8 @@ export async function PATCH(
       );
     }
 
-    let isAdmin = false;
-    try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as any;
-      isAdmin = decoded.role === 'admin';
-    } catch (error) {
-      return NextResponse.json(
-        { success: false, error: 'Invalid token' },
-        { status: 401 }
-      );
-    }
-
-    if (!isAdmin) {
+    const decoded = verifyToken(token);
+    if (!decoded || decoded.role !== 'admin') {
       return NextResponse.json(
         { success: false, error: 'Admin access required' },
         { status: 403 }
@@ -135,8 +124,18 @@ export async function PATCH(
       );
     }
 
-    const order = await ServiceOrder.findById(orderId);
+    const allowedStatuses = ['pending', 'processing', 'completed', 'failed', 'cancelled'];
+    if (!status || !allowedStatuses.includes(status)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Trạng thái không hợp lệ (Để hoàn tiền đơn hàng, vui lòng sử dụng API /api/admin/service-orders)',
+        },
+        { status: 400 }
+      );
+    }
 
+    const order = await ServiceOrder.findById(orderId);
     if (!order) {
       return NextResponse.json(
         { success: false, error: 'Order not found' },
@@ -144,21 +143,25 @@ export async function PATCH(
       );
     }
 
-    // Update status
-    if (status) {
-      order.status = status;
+    if (order.status === 'refunded') {
+      return NextResponse.json(
+        { success: false, error: 'Đơn hàng đã hoàn tiền, không thể thay đổi trạng thái.' },
+        { status: 409 }
+      );
+    }
 
-      if (status === 'processing' && !order.processStartedAt) {
-        order.processStartedAt = new Date();
-      }
+    order.status = status;
 
-      if (status === 'completed' && !order.processCompletedAt) {
-        order.processCompletedAt = new Date();
-      }
+    if (status === 'processing' && !order.processStartedAt) {
+      order.processStartedAt = new Date();
+    }
 
-      if (status === 'failed' && failureReason) {
-        order.failureReason = failureReason;
-      }
+    if (status === 'completed' && !order.processCompletedAt) {
+      order.processCompletedAt = new Date();
+    }
+
+    if (status === 'failed' && failureReason) {
+      order.failureReason = String(failureReason).trim();
     }
 
     await order.save();
@@ -166,9 +169,8 @@ export async function PATCH(
     return NextResponse.json({
       success: true,
       data: order,
-      message: 'Order updated successfully'
+      message: 'Order updated successfully',
     });
-
   } catch (error) {
     console.error('Update service order error:', error);
     return NextResponse.json(

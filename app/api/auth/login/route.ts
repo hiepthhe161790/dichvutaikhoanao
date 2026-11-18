@@ -24,7 +24,7 @@ export async function POST(request: NextRequest) {
     // Validation
     if (!password || (!email && !phone)) {
       return NextResponse.json(
-        { success: false, error: 'Email/phone and password are required' },
+        { success: false, error: 'Vui lòng nhập đầy đủ email/số điện thoại và mật khẩu' },
         { status: 400 }
       );
     }
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { 
           success: false, 
-          error: 'Too many login attempts. Please try again later.',
+          error: `Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau ${resetTime} giây.`,
           retryAfter: resetTime
         },
         { 
@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
 
     if (!user) {
       return NextResponse.json(
-        { success: false, error: 'Invalid email/phone or password' },
+        { success: false, error: 'Email/số điện thoại hoặc mật khẩu không chính xác' },
         { status: 401 }
       );
     }
@@ -67,14 +67,14 @@ export async function POST(request: NextRequest) {
     // Kiểm tra status user
     if (user.status === 'blocked') {
       return NextResponse.json(
-        { success: false, error: 'Your account has been blocked' },
+        { success: false, error: 'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ bộ phận hỗ trợ.' },
         { status: 403 }
       );
     }
 
     if (user.status === 'pending') {
       return NextResponse.json(
-        { success: false, error: 'Your account is pending verification' },
+        { success: false, error: 'Tài khoản của bạn đang chờ kích hoạt' },
         { status: 403 }
       );
     }
@@ -83,7 +83,7 @@ export async function POST(request: NextRequest) {
     const isPasswordValid = await verifyPassword(password, user.password);
     if (!isPasswordValid) {
       return NextResponse.json(
-        { success: false, error: 'Invalid email/phone or password' },
+        { success: false, error: 'Email/số điện thoại hoặc mật khẩu không chính xác' },
         { status: 401 }
       );
     }

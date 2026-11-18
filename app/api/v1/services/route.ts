@@ -8,77 +8,71 @@ import Account from '@/lib/models/Account';
 export async function GET(request: NextRequest) {
   try {
     const auth = await authenticateApiKey(request);
-    
+
     if (auth.error || !auth.user) {
       return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
     }
 
-    // Get all active categories
-    const categories = await Category.find({ status: 'active' }).sort({ order: 1 });
-    
-    // Get all active products (Accounts)
-    const products = await Product.find({ status: 'active' });
-    
-    // Calculate stock for each product
-    const productIds = products.map(p => p._id);
-    const stockCounts = await Account.aggregate([
-      { $match: { product: { $in: productIds }, status: 'available' } },
-      { $group: { _id: '$product', count: { $sum: 1 } } }
+    const [categories, products, services] = await Promise.all([
+      Category.find({ status: 'active' }).sort({ displayOrder: 1 }).lean(),
+      Product.find({ status: 'available' }).lean(),
+      ServicePricing.find({ isActive: true }).lean(),
     ]);
-    
-    const stockMap = stockCounts.reduce((acc, curr) => {
-      acc[curr._id.toString()] = curr.count;
-      return acc;
-    }, {});
 
-    // Format Products
-    const formattedProducts = products.map(product => {
-      // Calculate price with user's discount if applicable
-      // user.bonusPercentage is typically a discount off the retail price or extra deposit
-      // For simplicity, we return standard price here. Consumers can calculate their own discount if applicable.
+    const productIds = products.map((p: any) => p._id);
+    const stockCounts = await Account.aggregate([
+      { $match: { productId: { $in: productIds }, status: 'available' } },
+      { $group: { _id: '$productId', count: { $sum: 1 } } },
+    ]);
+
+    const stockMap: Record<string, number> = {};
+    for (const curr of stockCounts) {
+      if (curr._id) {
+        stockMap[curr._id.toString()] = curr.count;
+      }
+    }
+
+    const formattedProducts = products.map((product: any) => {
+      const stock = stockMap[product._id.toString()] ?? product.availableCount ?? 0;
       return {
         id: product._id,
-        name: product.name,
+        name: product.title,
+        platform: product.platform,
         categoryId: product.category,
         type: 'account',
         price: product.price,
-        originalPrice: product.originalPrice,
-        stock: stockMap[product._id.toString()] || 0,
+        stock,
         minQuantity: 1,
-        maxQuantity: stockMap[product._id.toString()] || 0,
+        maxQuantity: Math.max(stock, 1000),
         description: product.description,
       };
     });
 
-    // Get all active services (ServicePricing)
-    const services = await ServicePricing.find({ status: 'active' });
-    const formattedServices = services.map(service => {
-      return {
-        id: service._id,
-        name: service.name,
-        categoryId: service.category,
-        type: 'service',
-        price: service.price,
-        originalPrice: service.originalPrice,
-        stock: 999999, // Services usually have unlimited "stock"
-        minQuantity: service.minQuantity || 1,
-        maxQuantity: service.maxQuantity || 999999,
-        description: service.description,
-        requiresInput: true // Services require input data like link/id
-      };
-    });
+    const formattedServices = services.map((service: any) => ({
+      id: service._id,
+      serviceType: service.serviceType,
+      name: service.serviceName,
+      platform: service.platform,
+      type: 'service',
+      price: service.basePrice,
+      stock: 999999,
+      minQuantity: service.minQuantity || 1,
+      maxQuantity: service.maxQuantity || 999999,
+      description: service.description,
+      requiresInput: true,
+    }));
 
     return NextResponse.json({
       success: true,
       data: {
-        categories: categories.map(c => ({
+        categories: categories.map((c: any) => ({
           id: c._id,
           name: c.name,
           slug: c.slug,
-          type: c.type // 'account' | 'service'
+          platform: c.platform,
         })),
-        items: [...formattedProducts, ...formattedServices]
-      }
+        items: [...formattedProducts, ...formattedServices],
+      },
     });
   } catch (error) {
     console.error('API v1 /services error:', error);

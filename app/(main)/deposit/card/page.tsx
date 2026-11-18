@@ -299,7 +299,7 @@ export default function CardDepositPage() {
             <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-gray-200 dark:border-slate-800 p-6 space-y-6">
               <div className="border-b border-gray-100 dark:border-slate-800 pb-4">
                 <h2 className="text-xl font-bold text-gray-900 dark:text-white">Gửi Thẻ Cào</h2>
-                <p className="text-xs text-gray-500 mt-1">Hệ thống xử lý duyệt thẻ hoàn toàn tự động</p>
+                <p className="text-xs text-gray-500 mt-1">Điền chính xác thông tin thẻ để hệ thống kiểm tra và cộng số dư</p>
               </div>
 
               {error && (
@@ -456,7 +456,7 @@ export default function CardDepositPage() {
                     Vui lòng chọn đúng nhà mạng và mệnh giá thẻ. Chọn sai mệnh giá sẽ bị phạt hoặc mất thẻ.
                   </p>
                   <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1.5 leading-relaxed font-semibold">
-                    Nếu sau 15 phút không nhận được tiền, vui lòng liên hệ ADM ⇒ ZALO để đối soát.
+                    Nếu sau 15 phút chưa nhận được số dư, vui lòng vào mục Liên hệ hỗ trợ để được kiểm tra đối soát.
                   </p>
                 </div>
               </div>
@@ -575,7 +575,7 @@ export default function CardDepositPage() {
                     ) : cardDeposits.length === 0 ? (
                       <tr>
                         <td colSpan={9} className="px-6 py-8 text-center text-gray-500 dark:text-gray-400">
-                          No data available in table
+                          Chưa có lịch sử nạp thẻ cào nào
                         </td>
                       </tr>
                     ) : (
@@ -594,7 +594,9 @@ export default function CardDepositPage() {
                             {deposit.serial}
                           </td>
                           <td className="px-6 py-4 text-gray-900 dark:text-white font-mono">
-                            {deposit.pin}
+                            {deposit.pin && deposit.pin.length > 4
+                              ? `${'*'.repeat(deposit.pin.length - 4)}${deposit.pin.slice(-4)}`
+                              : '****'}
                           </td>
                           <td className="px-6 py-4 text-gray-900 dark:text-white">
                             {deposit.amount.toLocaleString('vi-VN')} đ
@@ -625,8 +627,8 @@ export default function CardDepositPage() {
               {pagination.pages > 1 && (
                 <div className="flex items-center justify-between px-6 py-4 border-t border-gray-200 dark:border-slate-700">
                   <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Showing {Math.min((pagination.page - 1) * pagination.limit + 1, pagination.total)} to{' '}
-                    {Math.min(pagination.page * pagination.limit, pagination.total)} of {pagination.total} entries
+                    Hiển thị {Math.min((pagination.page - 1) * pagination.limit + 1, pagination.total)} đến{' '}
+                    {Math.min(pagination.page * pagination.limit, pagination.total)} trong tổng số {pagination.total} thẻ
                   </p>
                   <div className="flex gap-2">
                     <button
@@ -634,14 +636,14 @@ export default function CardDepositPage() {
                       disabled={pagination.page === 1}
                       className="px-4 py-2 rounded-lg bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-300 disabled:opacity-50 hover:bg-gray-200"
                     >
-                      Previous
+                      Trước
                     </button>
                     <button
                       onClick={() => handlePageChange(pagination.page + 1)}
                       disabled={pagination.page === pagination.pages}
                       className="px-4 py-2 rounded-lg bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-300 disabled:opacity-50 hover:bg-gray-200"
                     >
-                      Next
+                      Tiếp
                     </button>
                   </div>
                 </div>
