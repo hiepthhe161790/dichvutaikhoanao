@@ -1,119 +1,117 @@
 "use client";
 
 import { useMemo } from "react";
-import { Squares2X2Icon, FireIcon } from "@heroicons/react/24/outline";
-import * as HeroIcons from "@heroicons/react/24/outline";
+import {
+  LayoutGrid,
+  ShoppingBag,
+  Video,
+  Mail,
+  AtSign,
+  Store,
+  Tag,
+  type LucideIcon,
+} from "lucide-react";
 
-interface Category {
+interface CategoryItem {
   id: string;
   label: string;
-  icon: any;
-  iconName?: string;
-  gradient: string;
+  icon: LucideIcon;
+  count: number;
 }
 
-// Get icon component from Heroicons by name
-const getIconComponent = (iconName: string | undefined) => {
-  if (!iconName) return Squares2X2Icon;
-  return (HeroIcons as any)[iconName] || Squares2X2Icon;
-};
-
-const gradients = [
-  "from-blue-500 to-purple-500",
-  "from-green-500 to-teal-500",
-  "from-red-500 to-pink-500",
-  "from-yellow-500 to-orange-500",
-  "from-indigo-500 to-cyan-500",
-];
-
-interface CategoryTabsProps {
+export interface CategoryTabsProps {
   activeCategory: string;
   onCategoryChange: (categoryId: string) => void;
-  categories?: Array<{ _id: string; name: string; platform: string; icon?: string }>;
+  categories?: Array<{
+    _id: string;
+    name: string;
+    platform: string;
+    icon?: string;
+  }>;
+  productCounts?: Record<string, number>;
+  totalCount?: number;
 }
 
-export function CategoryTabs({ 
-  activeCategory, 
-  onCategoryChange, 
-  categories: apiCategories = [] 
+function resolveCategoryIcon(platform?: string, iconHint?: string): LucideIcon {
+  const p = (platform || "").toLowerCase();
+  const h = (iconHint || "").toLowerCase();
+
+  if (p === "shopee" || h.includes("shop") || h.includes("bag")) return ShoppingBag;
+  if (p === "tiktok" || h.includes("music") || h.includes("video")) return Video;
+  if (p === "gmail" || h.includes("envelope") || h.includes("mail")) return Mail;
+  if (p === "hotmail" || h.includes("at")) return AtSign;
+  if (p === "lazada" || h.includes("store") || h.includes("cart")) return Store;
+  return Tag;
+}
+
+export function CategoryTabs({
+  activeCategory,
+  onCategoryChange,
+  categories: apiCategories = [],
+  productCounts = {},
+  totalCount = 0,
 }: CategoryTabsProps) {
-  const categories = useMemo(() => {
-    const builtCategories: Category[] = [
-      { id: "all", label: "Tất cả sản phẩm", icon: Squares2X2Icon, iconName: "Squares2X2Icon", gradient: gradients[0] },
+  const items = useMemo<CategoryItem[]>(() => {
+    const list: CategoryItem[] = [
+      {
+        id: "all",
+        label: "Tất cả danh mục",
+        icon: LayoutGrid,
+        count: totalCount,
+      },
     ];
 
-    if (apiCategories && apiCategories.length > 0) {
-      apiCategories.forEach((cat, index) => {
-        const IconComponent = getIconComponent(cat.icon);
-        builtCategories.push({
-          id: cat.name, // Use category name as ID for filtering
-          label: cat.name,
-          icon: IconComponent,
-          iconName: cat.icon,
-          gradient: gradients[(index + 1) % gradients.length],
-        });
+    for (const cat of apiCategories) {
+      list.push({
+        id: cat.name,
+        label: cat.name,
+        icon: resolveCategoryIcon(cat.platform, cat.icon),
+        count: productCounts[cat.name] ?? 0,
       });
     }
 
-    return builtCategories;
-  }, [apiCategories]);
+    return list;
+  }, [apiCategories, productCounts, totalCount]);
+
+  if (items.length <= 1) return null;
+
   return (
-   <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-lg border-b border-gray-200 dark:border-slate-700 shadow-sm">
-      <div className="container mx-auto max-w-7xl">
-        <div className="flex flex-wrap justify-center gap-3 p-4">
-        {categories.map((category) => {
-          const Icon = category.icon;
-          const isActive = activeCategory === category.id;
+    <div
+      className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin"
+      role="tablist"
+      aria-label="Danh mục sản phẩm"
+    >
+      {items.map((category) => {
+        const Icon = category.icon;
+        const isActive = activeCategory === category.id;
 
-          return (
-            <button
-              key={category.id}
-              onClick={() => onCategoryChange(category.id)}
-              className={`
-                group relative flex items-center gap-2.5 px-5 py-3 rounded-xl
-                transition-all duration-300 whitespace-nowrap overflow-hidden
-                ${
-                  isActive
-                    ? "bg-gradient-to-br from-blue-600 to-blue-500 text-white shadow-lg shadow-blue-600/40 scale-105 border-2 border-blue-400"
-                    : "bg-white dark:bg-slate-800 border-2 border-gray-200 dark:border-slate-600 text-gray-700 dark:text-gray-300 hover:border-blue-400 dark:hover:border-blue-500 hover:shadow-lg hover:scale-105"
-                }
-              `}
+        return (
+          <button
+            key={category.id}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onCategoryChange(category.id)}
+            className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors whitespace-nowrap ${
+              isActive
+                ? "border-[#059669] bg-[#ECFDF5] text-[#059669]"
+                : "border-[#E2E8F0] bg-white text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]"
+            }`}
+          >
+            <Icon className="size-3.5 shrink-0" strokeWidth={1.75} />
+            <span>{category.label}</span>
+            <span
+              className={`ml-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                isActive
+                  ? "bg-[#059669]/15 text-[#065F46]"
+                  : "bg-[#F1F5F9] text-[#64748B]"
+              }`}
             >
-              {/* Gradient background on hover */}
-              {!isActive && (
-                <div className={`absolute inset-0 bg-gradient-to-br ${category.gradient} opacity-0 group-hover:opacity-10 transition-opacity duration-300`}></div>
-              )}
-
-              {/* Icon */}
-              <div className="relative">
-                {isActive && (
-                  <div className="absolute inset-0 bg-white/20 rounded-lg blur"></div>
-                )}
-                <div className={`relative ${isActive ? '' : 'text-blue-600 dark:text-blue-400 group-hover:scale-110 transition-transform'}`}>
-                  <Icon className={`w-5 h-5 flex-shrink-0 ${isActive ? 'text-white' : ''}`} />
-                </div>
-              </div>
-
-              <span className={`text-sm font-medium relative z-10 ${isActive ? '' : 'group-hover:bg-gradient-to-r group-hover:from-blue-600 group-hover:to-purple-600 group-hover:bg-clip-text group-hover:text-transparent'}`}>
-                {category.label}
-              </span>
-
-              {/* Active indicator */}
-              {isActive && (
-                <div className="ml-auto">
-                  <FireIcon className="w-4 h-4 text-yellow-300 animate-pulse" />
-                </div>
-              )}
-
-              {/* Shine effect */}
-              {isActive && (
-                <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent animate-shimmer"></div>
-              )}
-            </button>
-          );
-        })}
-        </div>
-      </div>
+              {category.count}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

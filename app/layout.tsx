@@ -1,14 +1,23 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Be_Vietnam_Pro, JetBrains_Mono } from "next/font/google";
 import { AuthProvider } from "@/lib/context/AuthContext";
 import { SettingsProvider } from "@/lib/context/SettingsContext";
 import { StructuredData } from "@/app/components/StructuredData";
-import "./index.css";
-import { APP_NAME } from '@/constants/app';
+import "./globals.css";
+import { APP_NAME } from "@/constants/app";
 
-const inter = Inter({
-  subsets: ["latin"],
-  variable: "--font-inter",
+const beVietnamPro = Be_Vietnam_Pro({
+  subsets: ["latin", "vietnamese"],
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
+  variable: "--font-be-vietnam",
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin", "vietnamese"],
+  weight: ["400", "500", "600"],
+  display: "swap",
+  variable: "--font-jetbrains-mono",
 });
 
 const baseUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://tainguyen247.io.vn';
@@ -86,7 +95,7 @@ export default function RootLayout({
         <link rel="alternate" hrefLang="vi" href={baseUrl} />
         <StructuredData />
       </head>
-      <body className={`${inter.variable} antialiased`}>
+      <body className={`${beVietnamPro.variable} ${jetbrainsMono.variable} font-sans antialiased bg-[#F8FAFC] text-[#0F172A] dark:bg-[#0B1120] dark:text-slate-100`}>
         <AuthProvider>
           <SettingsProvider>
             {children}

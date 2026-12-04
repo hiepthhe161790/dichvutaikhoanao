@@ -5,24 +5,30 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "./utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center justify-center rounded-md border px-2 py-0.5 text-xs font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive transition-[color,box-shadow] overflow-hidden",
+  "inline-flex items-center justify-center rounded-lg border px-2 py-0.5 text-xs font-medium w-fit whitespace-nowrap shrink-0 [&>svg]:size-3 gap-1 [&>svg]:pointer-events-none transition-colors",
   {
     variants: {
       variant: {
         default:
-          "border-transparent bg-primary text-primary-foreground [a&]:hover:bg-primary/90",
+          "border-[#A7F3D0] bg-[#ECFDF5] text-[#059669] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-400",
         secondary:
-          "border-transparent bg-secondary text-secondary-foreground [a&]:hover:bg-secondary/90",
+          "border-[#E2E8F0] bg-[#F1F5F9] text-[#475569] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300",
+        success:
+          "border-[#A7F3D0] bg-[#ECFDF5] text-[#059669] dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-400",
+        warning:
+          "border-[#FDE68A] bg-[#FFFBEB] text-[#B45309] dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-400",
         destructive:
-          "border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60",
+          "border-[#FECACA] bg-[#FEF2F2] text-[#DC2626] dark:border-red-800/60 dark:bg-red-950/50 dark:text-red-400",
+        info:
+          "border-[#BAE6FD] bg-[#F0F9FF] text-[#0284C7] dark:border-sky-800/60 dark:bg-sky-950/50 dark:text-sky-400",
         outline:
-          "text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
+          "border-[#E2E8F0] bg-white text-[#475569] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300",
       },
     },
     defaultVariants: {
       variant: "default",
     },
-  },
+  }
 );
 
 function Badge({
