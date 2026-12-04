@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Post from '@/lib/models/Post';
+import { sanitizeRichHtml, isSafeImageUrl } from '@/lib/utils/html';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,9 +32,15 @@ export async function GET(
       );
     }
 
+    const rawPost = post.toObject();
+    rawPost.content = sanitizeRichHtml(rawPost.content);
+    if (rawPost.image && !isSafeImageUrl(rawPost.image)) {
+      delete rawPost.image;
+    }
+
     return NextResponse.json({
       success: true,
-      data: post,
+      data: rawPost,
     });
   } catch (error) {
     console.error('Get post error:', error);

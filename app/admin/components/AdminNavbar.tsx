@@ -59,6 +59,11 @@ export function AdminNavbar({ title, onOpenSidebar }: AdminNavbarProps) {
   }, []);
 
   useEffect(() => {
+    if (user?.role !== "admin") {
+      setNotifications([]);
+      return;
+    }
+
     const fetchNotifications = async () => {
       try {
         const res = await fetch('/api/admin/notifications');
@@ -80,7 +85,7 @@ export function AdminNavbar({ title, onOpenSidebar }: AdminNavbarProps) {
       clearInterval(interval);
       window.removeEventListener('invoiceUpdated', fetchNotifications);
     };
-  }, []);
+  }, [user?.role]);
 
   const toggleTheme = () => {
     const nextTheme = theme === "dark" ? "light" : "dark";
@@ -227,24 +232,28 @@ export function AdminNavbar({ title, onOpenSidebar }: AdminNavbarProps) {
                 <div className="p-2">
                   <button
                     onClick={() => {
-                      router.push('/admin/profile');
+                      router.push(user?.role === 'admin' ? '/admin/profile' : '/profile');
                       setShowUserMenu(false);
                     }}
                     className="w-full flex items-center gap-3 px-3 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
                   >
                     <User size={16} />
-                    <span className="text-sm">Hồ sơ quản trị</span>
+                    <span className="text-sm">
+                      {user?.role === 'admin' ? 'Hồ sơ quản trị' : 'Hồ sơ cá nhân'}
+                    </span>
                   </button>
-                  <button
-                    onClick={() => {
-                      router.push('/admin?tab=settings');
-                      setShowUserMenu(false);
-                    }}
-                    className="w-full flex items-center gap-3 px-3 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
-                  >
-                    <Settings size={16} />
-                    <span className="text-sm">Cài đặt hệ thống</span>
-                  </button>
+                  {user?.role === 'admin' && (
+                    <button
+                      onClick={() => {
+                        router.push('/admin?tab=settings');
+                        setShowUserMenu(false);
+                      }}
+                      className="w-full flex items-center gap-3 px-3 py-2 text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
+                    >
+                      <Settings size={16} />
+                      <span className="text-sm">Cài đặt hệ thống</span>
+                    </button>
+                  )}
                   <button
                     onClick={() => {
                       router.push('/admin/change-password');

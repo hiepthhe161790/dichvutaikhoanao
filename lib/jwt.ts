@@ -13,21 +13,32 @@ function getJWTSecret(): string {
   return secret;
 }
 
-const JWT_EXPIRES_IN = '7d';
-const COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60; // 7 days aligned with JWT_EXPIRES_IN
+const JWT_EXPIRES_IN_REMEMBER = '7d';
+const JWT_EXPIRES_IN_SESSION = '24h';
+const COOKIE_MAX_AGE_SECONDS = 7 * 24 * 60 * 60; // 7 days aligned with JWT_EXPIRES_IN_REMEMBER
 
 export interface JWTPayload {
   userId: string;
   email: string;
   role: string;
+  tokenVersion?: number;
 }
 
 // Tạo JWT token
-export function generateToken(payload: JWTPayload): string {
+export function generateToken(payload: JWTPayload, rememberMe: boolean = true): string {
   const secret = getJWTSecret();
-  return jwt.sign(payload, secret, {
-    expiresIn: JWT_EXPIRES_IN,
-  });
+  return jwt.sign(
+    {
+      userId: payload.userId,
+      email: payload.email,
+      role: payload.role,
+      tokenVersion: payload.tokenVersion ?? 0,
+    },
+    secret,
+    {
+      expiresIn: rememberMe ? JWT_EXPIRES_IN_REMEMBER : JWT_EXPIRES_IN_SESSION,
+    }
+  );
 }
 
 // Xác thực JWT token
@@ -84,6 +95,13 @@ export async function setTokenCookie(token: string, rememberMe: boolean = true):
 export async function clearTokenCookie(): Promise<void> {
   try {
     const cookieStore = await cookies();
+    cookieStore.set('auth_token', '', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 0,
+    });
     cookieStore.delete('auth_token');
   } catch (error) {
     console.error('Clear token cookie error:', error);

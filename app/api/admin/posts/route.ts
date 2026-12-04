@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Post from '@/lib/models/Post';
 import { getTokenFromCookies } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
+import { sanitizeRichHtml, sanitizePlainText, isSafeImageUrl } from '@/lib/utils/html';
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -143,13 +144,34 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (typeof image === 'string' && image.trim() && !isSafeImageUrl(image)) {
+      return NextResponse.json(
+        { success: false, error: 'Đường dẫn ảnh bìa không hợp lệ (chỉ hỗ trợ http/https hoặc đường dẫn nội bộ)' },
+        { status: 400 }
+      );
+    }
+
+    const sanitizedContent = sanitizeRichHtml(content.trim());
+    const cleanTitle = sanitizePlainText(title, 200);
+    const cleanExcerpt = sanitizePlainText(excerpt, 500);
+    const cleanAuthor = typeof author === 'string' && author.trim() ? sanitizePlainText(author, 80) : 'Admin';
+
+    if (!cleanTitle || !sanitizedContent.trim() || !cleanExcerpt) {
+      return NextResponse.json(
+        { success: false, error: 'Nội dung bài viết không hợp lệ sau khi làm sạch bảo mật' },
+        { status: 400 }
+      );
+    }
+
     const post = new Post({
-      title: title.trim(),
-      content: content.trim(),
-      excerpt: excerpt.trim(),
-      author: typeof author === 'string' && author.trim() ? author.trim() : 'Admin',
-      category: typeof category === 'string' && category.trim() ? category.trim() : 'general',
-      tags: Array.isArray(tags) ? tags.filter((t): t is string => typeof t === 'string') : [],
+      title: cleanTitle,
+      content: sanitizedContent,
+      excerpt: cleanExcerpt,
+      author: cleanAuthor,
+      category: typeof category === 'string' && category.trim() ? sanitizePlainText(category, 50) : 'general',
+      tags: Array.isArray(tags)
+        ? tags.filter((t): t is string => typeof t === 'string').map((t) => sanitizePlainText(t, 40)).filter(Boolean)
+        : [],
       slug: normalizedSlug,
       image: typeof image === 'string' && image.trim() ? image.trim() : undefined,
       isPublished: typeof isPublished === 'boolean' ? isPublished : false,

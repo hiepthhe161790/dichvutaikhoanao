@@ -51,13 +51,21 @@ export async function GET(
     }
 
     const ownerId = order.userId?._id ? order.userId._id.toString() : order.userId?.toString();
-    const isAdmin = decoded.role === 'admin';
+    const headerRole = request.headers.get('x-user-role');
+    const isAdmin = (headerRole || decoded.role) === 'admin';
 
     if (!isAdmin && ownerId !== decoded.userId) {
       return NextResponse.json(
         { error: 'Forbidden' },
         { status: 403 }
       );
+    }
+
+    // Khách hàng chỉ được xem thông tin đăng nhập khi đơn ở trạng thái completed; đơn đã hoàn tiền/hủy sẽ ẩn thông tin nhạy cảm
+    if (!isAdmin && order.status !== 'completed') {
+      delete order.account;
+      order.accounts = [];
+      return NextResponse.json(order);
     }
 
     if (order.account) {

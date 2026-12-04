@@ -10,6 +10,7 @@ import ServicePricing from '@/lib/models/ServicePricing';
 import { resend } from '@/lib/resend';
 import { ROLE_POLICIES, Role } from '@/lib/config/permissions';
 import { logAdminAction } from '@/lib/admin-logger';
+import { escapeHtml } from '@/lib/utils/html';
 
 function escapeRegex(input: string): string {
   return input.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -67,9 +68,9 @@ export async function GET(request: NextRequest) {
     }
 
     if (serviceClass === 'order') {
-      query.serviceType = { $regex: 'order|buff', $options: 'i' };
+      query.serviceType = { $regex: 'order', $options: 'i' };
     } else if (serviceClass === 'buff') {
-      query.serviceType = { $not: { $regex: 'order|buff', $options: 'i' } };
+      query.serviceType = { $not: { $regex: 'order', $options: 'i' } };
     }
 
     if (search) {
@@ -119,10 +120,15 @@ export async function GET(request: NextRequest) {
       ]),
     ]);
 
+    const sanitizedStats =
+      decoded.role === 'staff'
+        ? stats.map((s: any) => ({ _id: s._id, count: s.count, totalRevenue: 0 }))
+        : stats;
+
     return NextResponse.json({
       success: true,
       data: orders,
-      stats,
+      stats: sanitizedStats,
       pagination: {
         total,
         page,
@@ -193,16 +199,6 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const policy = ROLE_POLICIES[role];
-    if (status === 'refunded' || (refundAmount !== undefined && Number(refundAmount) > 0)) {
-      if (!policy?.actions?.refundServiceOrder) {
-        return NextResponse.json(
-          { success: false, error: 'Tài khoản của bạn không có quyền thực hiện hoàn tiền đơn hàng.' },
-          { status: 403 }
-        );
-      }
-    }
-
     const existingOrder = await ServiceOrder.findById(orderId).lean<any>();
     if (!existingOrder) {
       return NextResponse.json(
@@ -211,20 +207,54 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    // Prevent changing status of an already-refunded order (blocks Double/Infinite Refund loops)
-    if (existingOrder.status === 'refunded') {
+    // Chặn cập nhật lại đơn đã ở trạng thái kết thúc hoàn tiền/hủy/thất bại (chống hoàn tiền kép)
+    if (
+      existingOrder.status === 'refunded' ||
+      existingOrder.status === 'cancelled' ||
+      existingOrder.status === 'failed' ||
+      (existingOrder.refundAmount ?? 0) > 0
+    ) {
       return NextResponse.json(
-        { success: false, error: 'Đơn hàng này đã được hoàn tiền trước đó, không thể cập nhật hay hoàn tiền lại.' },
+        {
+          success: false,
+          error: 'Đơn hàng này đã ở trạng thái hủy/thất bại/hoàn tiền trước đó, không thể thay đổi để tránh sai lệch ví.',
+        },
         { status: 409 }
       );
     }
 
+    const policy = ROLE_POLICIES[role];
+    const isTerminalRefundStatus =
+      status === 'refunded' || status === 'cancelled' || status === 'failed';
+
+    // Staff chỉ được chuyển hủy/thất bại (kèm hoàn tiền tự động) khi đơn CHƯA hoàn thành; hoàn tiền tùy chỉnh hoặc hoàn đơn đã completed chỉ dành cho Admin
+    if (
+      status === 'refunded' ||
+      (refundAmount !== undefined && Number(refundAmount) > 0) ||
+      (isTerminalRefundStatus && existingOrder.status === 'completed')
+    ) {
+      if (!policy?.actions?.refundServiceOrder) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Tài khoản nhân viên không có quyền hoàn tiền tùy chỉnh hoặc hủy đơn đã hoàn thành.',
+          },
+          { status: 403 }
+        );
+      }
+    }
+
     let numericRefund = 0;
-    if (status === 'refunded') {
-      numericRefund =
-        refundAmount !== undefined && refundAmount !== null
-          ? Number(refundAmount)
-          : existingOrder.totalPrice;
+    if (isTerminalRefundStatus && existingOrder.paymentStatus === 'paid') {
+      if (status === 'refunded') {
+        numericRefund =
+          refundAmount !== undefined && refundAmount !== null && Number(refundAmount) > 0
+            ? Number(refundAmount)
+            : existingOrder.totalPrice;
+      } else {
+        // Quy tắc nghiệp vụ Go-Live: Tự động hoàn 100% giá trị đơn vào ví khách khi chuyển sang 'cancelled' hoặc 'failed'
+        numericRefund = existingOrder.totalPrice;
+      }
 
       if (
         !Number.isSafeInteger(numericRefund) ||
@@ -248,37 +278,54 @@ export async function PUT(request: NextRequest) {
     if (status === 'completed' && !existingOrder.processCompletedAt) {
       updateFields.processCompletedAt = new Date();
     }
-    if (status === 'failed' && failureReason) {
-      updateFields.failureReason = String(failureReason).trim();
+    if ((status === 'failed' || status === 'cancelled') && failureReason) {
+      updateFields.failureReason = String(failureReason).trim().slice(0, 500);
     }
-    if (status === 'refunded') {
+    if (numericRefund > 0) {
       updateFields.refundAmount = numericRefund;
     }
 
-    // Atomic state transition ensuring the order was NOT concurrently refunded
+    // Chuyển trạng thái nguyên tử — khóa cứng không cho 2 request song song cùng hoàn tiền
     const order = await ServiceOrder.findOneAndUpdate(
-      { _id: orderId, status: { $ne: 'refunded' } },
+      {
+        _id: orderId,
+        status: { $nin: ['refunded', 'cancelled', 'failed'] },
+        $or: [{ refundAmount: { $exists: false } }, { refundAmount: { $lte: 0 } }],
+      },
       { $set: updateFields },
       { new: true }
     );
 
     if (!order) {
       return NextResponse.json(
-        { success: false, error: 'Đơn hàng đã được hoàn tiền bởi một tiến trình khác.' },
+        { success: false, error: 'Đơn hàng đã được xử lý hủy/hoàn tiền bởi tiến trình khác.' },
         { status: 409 }
       );
     }
 
-    if (status === 'refunded' && numericRefund > 0) {
+    if (numericRefund > 0) {
       const updatedUser = await User.findByIdAndUpdate(
         order.userId,
-        { $inc: { balance: numericRefund, totalSpent: -numericRefund } },
+        [
+          {
+            $set: {
+              balance: { $add: ['$balance', numericRefund] },
+              totalSpent: { $max: [0, { $subtract: ['$totalSpent', numericRefund] }] },
+            },
+          },
+        ],
         { new: true }
       );
 
       if (updatedUser) {
         const balanceAfter = updatedUser.balance;
         const balanceBefore = balanceAfter - numericRefund;
+        const reasonSuffix =
+          status === 'cancelled'
+            ? ' (Đơn bị hủy)'
+            : status === 'failed'
+            ? ` (Đơn thất bại${failureReason ? `: ${String(failureReason).trim().slice(0, 120)}` : ''})`
+            : '';
 
         await Transaction.create({
           userId: updatedUser._id,
@@ -286,8 +333,9 @@ export async function PUT(request: NextRequest) {
           amount: numericRefund,
           status: 'completed',
           method: 'wallet',
-          description: `Hoàn tiền đơn dịch vụ #${order._id.toString().slice(-6).toUpperCase()}`,
+          description: `Hoàn tiền đơn dịch vụ #${order._id.toString().slice(-6).toUpperCase()}${reasonSuffix}`,
           relatedOrderId: order._id,
+          relatedModel: 'ServiceOrder',
           balanceBefore,
           balanceAfter,
         });
@@ -305,7 +353,7 @@ export async function PUT(request: NextRequest) {
           order._id.toString(),
           status,
           serviceName,
-          status === 'refunded' ? numericRefund : undefined,
+          numericRefund > 0 ? numericRefund : undefined,
           customMessage
         );
       }
@@ -315,7 +363,7 @@ export async function PUT(request: NextRequest) {
       action: 'update',
       resource: 'service_order',
       resourceId: order._id.toString(),
-      description: `Đã cập nhật trạng thái đơn hàng dịch vụ #${order._id.toString().slice(-6).toUpperCase()} sang [${status}]${status === 'failed' ? ` (Lý do: ${failureReason || 'Không ghi rõ'})` : ''}${status === 'refunded' ? ` (Hoàn tiền: ${numericRefund.toLocaleString('vi-VN')}đ)` : ''}.`,
+      description: `Đã cập nhật trạng thái đơn hàng dịch vụ #${order._id.toString().slice(-6).toUpperCase()} sang [${status}]${status === 'failed' ? ` (Lý do: ${failureReason || 'Không ghi rõ'})` : ''}${numericRefund > 0 ? ` (Tự động hoàn ví: ${numericRefund.toLocaleString('vi-VN')}đ)` : ''}.`,
     });
 
     return NextResponse.json({
@@ -374,6 +422,27 @@ export async function DELETE(request: NextRequest) {
     if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
       return NextResponse.json(
         { success: false, error: 'Valid Order ID is required' },
+        { status: 400 }
+      );
+    }
+
+    const existing = await ServiceOrder.findById(orderId).lean<any>();
+    if (!existing) {
+      return NextResponse.json(
+        { success: false, error: 'Không tìm thấy đơn hàng' },
+        { status: 404 }
+      );
+    }
+
+    if (
+      existing.paymentStatus === 'paid' &&
+      (existing.status === 'pending' || existing.status === 'processing')
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Không thể xóa đơn hàng đã thanh toán đang chờ/đang xử lý. Vui lòng hủy (hoàn tiền) hoặc hoàn thành đơn trước khi xóa.',
+        },
         { status: 400 }
       );
     }
@@ -477,6 +546,10 @@ export async function POST(request: NextRequest) {
 
     const emailSender = process.env.EMAIL_VERIFIED_SENDER || 'noreply@tainguyen247.io.vn';
     const emailName = process.env.EMAIL_NAME || 'Tai nguyen 247';
+    const safeEmailName = escapeHtml(emailName);
+    const safeUserName = escapeHtml(user.fullName || user.username || 'Khách hàng');
+    const safeMessage = escapeHtml(String(message).slice(0, 3000));
+    const safeSubject = String(subject).replace(/[\r\n<>]/g, '').trim().slice(0, 150);
 
     const html = `
       <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 12px; background-color: #ffffff;">
@@ -484,18 +557,18 @@ export async function POST(request: NextRequest) {
           <h2 style="color: #ffffff; margin: 0; font-size: 20px;">Email Hỗ Trợ Đơn Hàng</h2>
         </div>
         <div style="padding: 20px 0;">
-          <p>Xin chào <strong>${user.fullName || user.username || 'Khách hàng'}</strong>,</p>
-          <p>Ban quản trị hệ thống <strong>${emailName}</strong> gửi tới bạn thông báo hỗ trợ cho đơn hàng dịch vụ #${orderId.slice(-6).toUpperCase()}:</p>
+          <p>Xin chào <strong>${safeUserName}</strong>,</p>
+          <p>Ban quản trị hệ thống <strong>${safeEmailName}</strong> gửi tới bạn thông báo hỗ trợ cho đơn hàng dịch vụ #${orderId.slice(-6).toUpperCase()}:</p>
           
           <div style="background-color: #f3f4f6; padding: 20px; border-radius: 8px; border-left: 4px solid #4f46e5; margin: 20px 0; font-size: 15px;">
-            <p style="margin: 0; white-space: pre-wrap; color: #1f2937; line-height: 1.7;">${message}</p>
+            <p style="margin: 0; white-space: pre-wrap; color: #1f2937; line-height: 1.7;">${safeMessage}</p>
           </div>
 
           <p>Nếu có bất kỳ thắc mắc nào khác, vui lòng liên hệ bộ phận hỗ trợ khách hàng của chúng tôi.</p>
         </div>
         <div style="border-top: 1px solid #e5e7eb; padding-top: 15px; text-align: center; font-size: 12px; color: #9ca3af;">
-          <p>Đây là email gửi trực tiếp từ Ban quản trị hệ thống ${emailName}.</p>
-          <p>© 2026 ${emailName}. All rights reserved.</p>
+          <p>Đây là email gửi trực tiếp từ Ban quản trị hệ thống ${safeEmailName}.</p>
+          <p>© 2026 ${safeEmailName}. All rights reserved.</p>
         </div>
       </div>
     `;
@@ -503,7 +576,7 @@ export async function POST(request: NextRequest) {
     await resend.emails.send({
       from: `"${emailName}" <${emailSender}>`,
       to: user.email,
-      subject: `[${emailName}] ${subject}`,
+      subject: `[${emailName}] ${safeSubject}`,
       html,
     });
 
@@ -549,12 +622,15 @@ async function sendStatusEmail(
     failed: 'Thất bại',
   };
 
-  const statusLabel = statusLabels[status] || status;
-  const subject = `[${emailName}] Thông báo trạng thái đơn hàng dịch vụ #${orderId.slice(-6).toUpperCase()} - ${statusLabel}`;
+  const statusLabel = escapeHtml(statusLabels[status] || status);
+  const safeEmailName = escapeHtml(emailName);
+  const safeServiceName = escapeHtml(serviceName);
+  const safeCustomMessage = customMessage ? escapeHtml(String(customMessage).slice(0, 2000)) : '';
+  const subject = `[${emailName}] Thông báo trạng thái đơn hàng dịch vụ #${orderId.slice(-6).toUpperCase()} - ${statusLabels[status] || status}`;
 
   let refundNotice = '';
-  if (status === 'refunded' && refundAmount) {
-    refundNotice = `<p style="color: #7c3aed; font-weight: bold;">Số tiền được hoàn trả lại ví: ${refundAmount.toLocaleString('vi-VN')}đ</p>`;
+  if (refundAmount && refundAmount > 0) {
+    refundNotice = `<p style="color: #7c3aed; font-weight: bold;">Số tiền đã được hoàn trả lại ví của bạn: ${refundAmount.toLocaleString('vi-VN')}đ</p>`;
   }
 
   const html = `
@@ -564,7 +640,7 @@ async function sendStatusEmail(
       </div>
       <div style="padding: 20px 0;">
         <p>Xin chào,</p>
-        <p>Hệ thống <strong>${emailName}</strong> xin thông báo đơn hàng dịch vụ của bạn đã có cập nhật mới:</p>
+        <p>Hệ thống <strong>${safeEmailName}</strong> xin thông báo đơn hàng dịch vụ của bạn đã có cập nhật mới:</p>
         
         <table style="width: 100%; border-collapse: collapse; margin: 20px 0;">
           <tr>
@@ -573,7 +649,7 @@ async function sendStatusEmail(
           </tr>
           <tr>
             <td style="padding: 8px; border-bottom: 1px solid #f3f4f6; font-weight: bold;">Dịch vụ:</td>
-            <td style="padding: 8px; border-bottom: 1px solid #f3f4f6;">${serviceName}</td>
+            <td style="padding: 8px; border-bottom: 1px solid #f3f4f6;">${safeServiceName}</td>
           </tr>
           <tr>
             <td style="padding: 8px; border-bottom: 1px solid #f3f4f6; font-weight: bold;">Trạng thái mới:</td>
@@ -584,11 +660,11 @@ async function sendStatusEmail(
         ${refundNotice}
 
         ${
-          customMessage
+          safeCustomMessage
             ? `
         <div style="background-color: #f3f4f6; padding: 15px; border-radius: 8px; border-left: 4px solid #3b82f6; margin: 20px 0;">
           <h4 style="margin: 0 0 8px 0; color: #1f2937;">Tin nhắn từ Ban Quản Trị:</h4>
-          <p style="margin: 0; font-style: italic; color: #4b5563;">"${customMessage}"</p>
+          <p style="margin: 0; font-style: italic; color: #4b5563;">"${safeCustomMessage}"</p>
         </div>
         `
             : ''
@@ -597,8 +673,8 @@ async function sendStatusEmail(
         <p>Cảm ơn bạn đã tin tưởng sử dụng dịch vụ của chúng tôi!</p>
       </div>
       <div style="border-top: 1px solid #e5e7eb; padding-top: 15px; text-align: center; font-size: 12px; color: #9ca3af;">
-        <p>Đây là email tự động từ hệ thống ${emailName}, vui lòng không phản hồi lại email này.</p>
-        <p>© 2026 ${emailName}. All rights reserved.</p>
+        <p>Đây là email tự động từ hệ thống ${safeEmailName}, vui lòng không phản hồi lại email này.</p>
+        <p>© 2026 ${safeEmailName}. All rights reserved.</p>
       </div>
     </div>
   `;

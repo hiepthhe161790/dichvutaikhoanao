@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Provider from '@/lib/models/Provider';
 import { apiEngine } from '@/lib/integrations/engine';
@@ -6,20 +7,15 @@ import type { IProviderConfig } from '@/lib/integrations/types';
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/**
- * POST /api/admin/external-providers/[id]/test
- * 
- * Kiểm tra kết nối tới provider:
- * - Gọi endpoint getProfile để lấy số dư
- * - Cập nhật trạng thái health trong DB
- * - Trả về kết quả ngay lập tức
- */
 export async function POST(_req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return NextResponse.json({ success: false, error: 'ID provider không hợp lệ' }, { status: 400 });
+  }
   const conn = await connectDB();
   if (!conn) return NextResponse.json({ success: false, error: 'DB unavailable' }, { status: 503 });
 
-  const provider = await Provider.findById(id);
+  const provider = await Provider.findById(id).select('+authValue');
   if (!provider) return NextResponse.json({ success: false, error: 'Không tìm thấy provider' }, { status: 404 });
 
   const result = await apiEngine.testConnection(provider as unknown as IProviderConfig);

@@ -4,6 +4,7 @@ import { connectDB } from '@/lib/db';
 import Post from '@/lib/models/Post';
 import { getTokenFromCookies } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
+import { sanitizeRichHtml, sanitizePlainText, isSafeImageUrl } from '@/lib/utils/html';
 
 function verifyAdminRequest(request: NextRequest) {
   const token = getTokenFromCookies(request);
@@ -86,15 +87,35 @@ export async function PUT(
       }
     }
 
+    if (typeof image === 'string' && image.trim() && !isSafeImageUrl(image)) {
+      return NextResponse.json(
+        { success: false, error: 'Đường dẫn ảnh bìa không hợp lệ' },
+        { status: 400 }
+      );
+    }
+
+    const sanitizedContent = sanitizeRichHtml(content.trim());
+    const cleanTitle = sanitizePlainText(title, 200);
+    const cleanExcerpt = sanitizePlainText(excerpt, 500);
+
+    if (!cleanTitle || !sanitizedContent.trim() || !cleanExcerpt) {
+      return NextResponse.json(
+        { success: false, error: 'Nội dung bài viết không hợp lệ' },
+        { status: 400 }
+      );
+    }
+
     const updatedPost = await Post.findByIdAndUpdate(
       id,
       {
-        title: title.trim(),
-        content: content.trim(),
-        excerpt: excerpt.trim(),
-        author: typeof author === 'string' && author.trim() ? author.trim() : 'Admin',
-        category: typeof category === 'string' && category.trim() ? category.trim() : 'general',
-        tags: Array.isArray(tags) ? tags.filter((t): t is string => typeof t === 'string') : [],
+        title: cleanTitle,
+        content: sanitizedContent,
+        excerpt: cleanExcerpt,
+        author: typeof author === 'string' && author.trim() ? sanitizePlainText(author, 80) : 'Admin',
+        category: typeof category === 'string' && category.trim() ? sanitizePlainText(category, 50) : 'general',
+        tags: Array.isArray(tags)
+          ? tags.filter((t): t is string => typeof t === 'string').map((t) => sanitizePlainText(t, 40)).filter(Boolean)
+          : [],
         slug: normalizedSlug,
         image: typeof image === 'string' && image.trim() ? image.trim() : undefined,
         ...(typeof isPublished === 'boolean' ? { isPublished } : {}),
@@ -152,22 +173,25 @@ export async function PATCH(
     const updateData: Record<string, unknown> = {};
 
     if (typeof body.title === 'string' && body.title.trim()) {
-      updateData.title = body.title.trim();
+      updateData.title = sanitizePlainText(body.title, 200);
     }
     if (typeof body.content === 'string' && body.content.trim()) {
-      updateData.content = body.content.trim();
+      updateData.content = sanitizeRichHtml(body.content.trim());
     }
     if (typeof body.excerpt === 'string' && body.excerpt.trim()) {
-      updateData.excerpt = body.excerpt.trim();
+      updateData.excerpt = sanitizePlainText(body.excerpt, 500);
     }
     if (typeof body.author === 'string' && body.author.trim()) {
-      updateData.author = body.author.trim();
+      updateData.author = sanitizePlainText(body.author, 80);
     }
     if (typeof body.category === 'string' && body.category.trim()) {
-      updateData.category = body.category.trim();
+      updateData.category = sanitizePlainText(body.category, 50);
     }
     if (Array.isArray(body.tags)) {
-      updateData.tags = body.tags.filter((t: unknown): t is string => typeof t === 'string');
+      updateData.tags = body.tags
+        .filter((t: unknown): t is string => typeof t === 'string')
+        .map((t: string) => sanitizePlainText(t, 40))
+        .filter(Boolean);
     }
     if (typeof body.slug === 'string' && body.slug.trim()) {
       const normalizedSlug = body.slug.trim();
@@ -181,7 +205,11 @@ export async function PATCH(
       updateData.slug = normalizedSlug;
     }
     if (typeof body.image === 'string') {
-      updateData.image = body.image.trim() || undefined;
+      const trimmedImg = body.image.trim();
+      if (trimmedImg && !isSafeImageUrl(trimmedImg)) {
+        return NextResponse.json({ success: false, error: 'Đường dẫn ảnh bìa không hợp lệ' }, { status: 400 });
+      }
+      updateData.image = trimmedImg || undefined;
     }
     if (typeof body.isPublished === 'boolean') {
       updateData.isPublished = body.isPublished;

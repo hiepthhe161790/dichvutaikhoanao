@@ -5,6 +5,8 @@ import { ChevronLeft, Copy, Download, AlertCircle } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
+import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
+import { useAuthContext } from "@/lib/context/AuthContext";
 
 interface OrderDetail {
   _id: string;
@@ -52,6 +54,15 @@ interface OrderDetail {
 }
 
 export default function AdminOrderDetailPage() {
+  return (
+    <ProtectedRoute requiredRole="admin">
+      <AdminOrderDetailContent />
+    </ProtectedRoute>
+  );
+}
+
+function AdminOrderDetailContent() {
+  const { user } = useAuthContext();
   const params = useParams();
   const orderId = params.orderId as string;
 
@@ -60,8 +71,25 @@ export default function AdminOrderDetailPage() {
   const [newStatus, setNewStatus] = useState<string>("");
 
   useEffect(() => {
-    fetchOrderDetail();
-  }, [orderId]);
+    if (user?.role === "admin" && orderId) {
+      fetchOrderDetail();
+    } else if (user && user.role !== "admin") {
+      setLoading(false);
+    }
+  }, [orderId, user?.role]);
+
+  if (user && user.role !== "admin") {
+    return (
+      <div className="p-6 max-w-2xl mx-auto text-center py-16">
+        <p className="text-red-600 dark:text-red-400 font-semibold text-lg">
+          Chỉ Quản trị viên (Admin) mới có quyền xem chi tiết đơn hàng tài khoản.
+        </p>
+        <Link href="/admin" className="inline-block mt-4 text-blue-600 hover:underline">
+          ← Quay lại trang quản trị
+        </Link>
+      </div>
+    );
+  }
 
   const fetchOrderDetail = async () => {
     try {

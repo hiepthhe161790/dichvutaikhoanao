@@ -40,6 +40,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       .lean()) as any;
 
     if (accountOrder) {
+      const hideCredentials =
+        accountOrder.status === 'refunded' || accountOrder.status === 'cancelled';
+
       return NextResponse.json({
         success: true,
         data: {
@@ -48,14 +51,17 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
           status: accountOrder.status,
           totalPrice: accountOrder.totalPrice,
           createdAt: accountOrder.createdAt,
-          accounts: (accountOrder.accounts || []).map((acc: any) => ({
-            username: acc.username,
-            password: decrypt(acc.password),
-            email: acc.email,
-            emailPassword: acc.emailPassword ? decrypt(acc.emailPassword) : undefined,
-            phone: acc.phone,
-            raw: acc.raw ? decrypt(acc.raw) : undefined,
-          })),
+          accounts: hideCredentials
+            ? []
+            : (accountOrder.accounts || []).map((acc: any) => ({
+                username: acc.username,
+                password: decrypt(acc.password),
+                email: acc.email,
+                emailPassword: acc.emailPassword ? decrypt(acc.emailPassword) : undefined,
+                phone: acc.phone,
+                additionalInfo: acc.additionalInfo,
+                raw: acc.raw ? decrypt(acc.raw) : undefined,
+              })),
         },
       });
     }

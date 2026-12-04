@@ -71,8 +71,14 @@ const CardDepositSchema: Schema = new Schema({
   }
 }, { timestamps: true });
 
-// Unique index on cardType + serial to prevent race condition duplicate submissions
-CardDepositSchema.index({ cardType: 1, serial: 1 }, { unique: true });
+// Partial unique index on cardType + serial for active/completed cards (allows re-submitting if a previous entry failed due to PIN typo)
+CardDepositSchema.index(
+  { cardType: 1, serial: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { status: { $in: ['pending', 'processing', 'completed'] } },
+  }
+);
 
 // Indexes for fast queries
 CardDepositSchema.index({ userId: 1, createdAt: -1 });

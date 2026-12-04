@@ -141,7 +141,7 @@ export function ServiceOrdersPage() {
     setSelectedOrder(order);
     setUpdateStatus(order.status);
     setFailureReason(order.failureReason || "");
-    setRefundAmount(order.refundAmount || 0);
+    setRefundAmount(order.refundAmount || order.totalPrice);
     setSendEmail(false);
     setCustomMessage("");
     setIsUpdateModalOpen(true);
@@ -162,7 +162,13 @@ export function ServiceOrdersPage() {
       failed: 'Thất bại'
     };
 
-    const confirmMsg = `Bạn chắc chắn muốn chuyển trạng thái đơn hàng #${selectedOrder._id.slice(-6).toUpperCase()} sang [${statusLabels[updateStatus] || updateStatus}]${updateStatus === 'refunded' ? ` và hoàn trả ${refundAmount.toLocaleString('vi-VN')}đ vào ví?` : '?'}`;
+    const refundInfoMsg =
+      updateStatus === 'refunded'
+        ? ` và hoàn trả ${(refundAmount || selectedOrder.totalPrice).toLocaleString('vi-VN')}đ vào ví khách?`
+        : (updateStatus === 'cancelled' || updateStatus === 'failed') && selectedOrder.paymentStatus === 'paid'
+        ? ` và tự động hoàn trả 100% (${selectedOrder.totalPrice.toLocaleString('vi-VN')}đ) vào ví khách hàng?`
+        : '?';
+    const confirmMsg = `Bạn chắc chắn muốn chuyển trạng thái đơn hàng #${selectedOrder._id.slice(-6).toUpperCase()} sang [${statusLabels[updateStatus] || updateStatus}]${refundInfoMsg}`;
     if (!window.confirm(confirmMsg)) {
       return;
     }

@@ -24,7 +24,7 @@ export interface AdminTransaction {
   type: "deposit" | "withdraw";
   amount: number;
   bonus?: number;
-  status: "pending" | "completed" | "failed";
+  status: "pending" | "completed" | "failed" | "expired";
   paymentMethod?: "payos" | "manual";
   time: string;
   description?: string;

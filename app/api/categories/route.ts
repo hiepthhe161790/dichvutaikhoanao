@@ -7,11 +7,11 @@ import { getCache, setCache } from '@/lib/cache-helper';
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
-    const platform = searchParams.get('platform');
-    const status = searchParams.get('status') || 'active';
+    const platform = searchParams.get('platform')?.trim() || '';
+    // API công khai chỉ cho phép truy vấn danh mục đang hoạt động
+    const status = 'active';
 
-    // Create unique cache key for parameters
-    const cacheKey = `categories:${platform || ''}:${status}`;
+    const cacheKey = `categories:${platform}:${status}`;
     
     try {
       const cachedResponse = await getCache<any>(cacheKey);

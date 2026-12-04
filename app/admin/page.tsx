@@ -27,8 +27,11 @@ import { ServiceOrdersPage } from "./pages/ServiceOrdersPage";
 import { BankAccountsPage } from "./pages/BankAccountsPage";
 import { AuditLogsPage } from "./pages/AuditLogsPage";
 import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
+import { useAuthContext } from "@/lib/context/AuthContext";
+import { hasPageAccess, Role } from "@/lib/config/permissions";
 
 function AdminContent() {
+  const { user } = useAuthContext();
   const searchParams = useSearchParams();
   const tabParam = searchParams.get("tab") || "dashboard";
 
@@ -92,6 +95,9 @@ function AdminContent() {
     setSelectedTransaction(null);
   };
 
+  const effectiveActivePage =
+    user && !hasPageAccess(user.role as Role, activePage) ? "dashboard" : activePage;
+
   const getPageTitle = () => {
     const titles: Record<string, string> = {
       dashboard: "Tổng quan hệ thống",
@@ -114,11 +120,11 @@ function AdminContent() {
       "audit-logs": "Nhật ký hoạt động",
       docs: "Hướng dẫn vận hành",
     };
-    return titles[activePage] || "Tổng quan hệ thống";
+    return titles[effectiveActivePage] || "Tổng quan hệ thống";
   };
 
   const renderPage = () => {
-    switch (activePage) {
+    switch (effectiveActivePage) {
       case "dashboard":
         return <DashboardPage />;
       case "users":
@@ -166,7 +172,7 @@ function AdminContent() {
     <ProtectedRoute requiredRole="admin">
       <div className="flex h-screen bg-gray-50 dark:bg-slate-950">
         <AdminSidebar
-          activePage={activePage}
+          activePage={effectiveActivePage}
           onNavigate={handleNavigate}
           isOpen={isSidebarOpen}
           onClose={() => setIsSidebarOpen(false)}

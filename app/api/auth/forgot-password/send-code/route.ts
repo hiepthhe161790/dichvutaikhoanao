@@ -5,6 +5,7 @@ import User from '@/lib/models/User';
 import { resend } from '@/lib/resend';
 import { isValidEmail } from '@/lib/auth';
 import { forgotPasswordLimiter, getClientIP } from '@/lib/rate-limiter';
+import { escapeHtml } from '@/lib/utils/html';
 
 export async function POST(request: NextRequest) {
   try {
@@ -74,6 +75,8 @@ export async function POST(request: NextRequest) {
 
     const emailSender = process.env.EMAIL_VERIFIED_SENDER || 'noreply@tainguyen247.io.vn';
     const emailName = process.env.EMAIL_NAME || 'Tai nguyen 247';
+    const safeEmailName = escapeHtml(emailName);
+    const safeFullName = escapeHtml(user.fullName || 'Thành viên');
 
     const html = `
       <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 12px; background-color: #ffffff;">
@@ -81,8 +84,8 @@ export async function POST(request: NextRequest) {
           <h2 style="color: #ffffff; margin: 0; font-size: 20px;">Khôi Phục Mật Khẩu</h2>
         </div>
         <div style="padding: 20px 0; text-align: center;">
-          <p style="text-align: left;">Xin chào <strong>${user.fullName || 'Thành viên'}</strong>,</p>
-          <p style="text-align: left;">Bạn đã yêu cầu đặt lại mật khẩu cho tài khoản liên kết với email này tại hệ thống <strong>${emailName}</strong>. Vui lòng sử dụng mã xác nhận bên dưới để tiếp tục:</p>
+          <p style="text-align: left;">Xin chào <strong>${safeFullName}</strong>,</p>
+          <p style="text-align: left;">Bạn đã yêu cầu đặt lại mật khẩu cho tài khoản liên kết với email này tại hệ thống <strong>${safeEmailName}</strong>. Vui lòng sử dụng mã xác nhận bên dưới để tiếp tục:</p>
           
           <div style="display: inline-block; background-color: #f3f4f6; border: 1px dashed #3b82f6; padding: 15px 30px; font-size: 24px; font-weight: bold; letter-spacing: 5px; color: #2563eb; margin: 20px 0; border-radius: 8px;">
             ${resetCode}
@@ -91,8 +94,8 @@ export async function POST(request: NextRequest) {
           <p style="text-align: left; font-size: 14px; color: #6b7280;">Mã xác nhận này sẽ hết hạn trong 15 phút (tối đa 5 lần thử). Nếu không phải bạn yêu cầu, vui lòng bỏ qua email này.</p>
         </div>
         <div style="border-top: 1px solid #e5e7eb; padding-top: 15px; text-align: center; font-size: 12px; color: #9ca3af;">
-          <p>Đây là email tự động từ hệ thống ${emailName}, vui lòng không phản hồi lại email này.</p>
-          <p>© 2026 ${emailName}. All rights reserved.</p>
+          <p>Đây là email tự động từ hệ thống ${safeEmailName}, vui lòng không phản hồi lại email này.</p>
+          <p>© 2026 ${safeEmailName}. All rights reserved.</p>
         </div>
       </div>
     `;

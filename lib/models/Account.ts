@@ -38,7 +38,6 @@ const AccountSchema: Schema = new Schema(
     username: { 
       type: String, 
       required: true, 
-      unique: true,
       index: true 
     },
     password: { 
@@ -72,7 +71,8 @@ const AccountSchema: Schema = new Schema(
   { timestamps: true, strict: false }
 );
 
-// Compound indexes for fast queries
+// Compound indexes for fast queries & per-product uniqueness
+AccountSchema.index({ productId: 1, username: 1 }, { unique: true });
 AccountSchema.index({ productId: 1, status: 1 });
 AccountSchema.index({ productId: 1, createdAt: -1 });
 AccountSchema.index({ status: 1, createdAt: -1 });

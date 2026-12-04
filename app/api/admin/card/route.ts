@@ -5,13 +5,19 @@ import User from '@/lib/models/User';
 import Transaction from '@/lib/models/Transaction';
 import { getTokenFromCookies } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
+import { decrypt } from '@/lib/encryption';
 import { logAction } from '@/lib/utils/logger';
 import mongoose from 'mongoose';
 
-/**
- * GET /api/admin/card
- * Get all users' card deposits for Admin management
- */
+function safeDecryptPin(rawPin: string): string {
+  if (!rawPin) return '';
+  try {
+    return decrypt(rawPin);
+  } catch {
+    return rawPin;
+  }
+}
+
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
@@ -48,7 +54,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
     const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
     const skip = (pageNum - 1) * limitNum;
 
-    const [cardDeposits, total] = await Promise.all([
+    const [cardDepositsRaw, total] = await Promise.all([
       CardDeposit.find(query)
         .populate('userId', 'email username fullName balance')
         .sort({ createdAt: -1 })
@@ -57,6 +63,12 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         .lean(),
       CardDeposit.countDocuments(query),
     ]);
+
+    const cardDeposits = cardDepositsRaw.map((c: any) => ({
+      ...c,
+      pin: safeDecryptPin(c.pin),
+      fee: c.amount > 0 ? Math.round((1 - (c.actualAmount || 0) / c.amount) * 100) : 0,
+    }));
 
     return NextResponse.json({
       success: true,
@@ -77,10 +89,6 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 }
 
-/**
- * PATCH /api/admin/card
- * Update card deposit status atomically (admin only)
- */
 export async function PATCH(req: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
@@ -123,7 +131,6 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
       });
     }
 
-    // Prevent modifying a card deposit that has already been completed or failed
     if (existingCard.status === 'completed' || existingCard.status === 'failed') {
       return NextResponse.json(
         { error: `Thẻ cào này đã ở trạng thái kết thúc (${existingCard.status}), không thể duyệt lại.` },
@@ -131,7 +138,6 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
       );
     }
 
-    // Atomic transition from pending/processing -> target status
     const updated = await CardDeposit.findOneAndUpdate(
       {
         _id: id,
@@ -154,29 +160,49 @@ export async function PATCH(req: NextRequest): Promise<NextResponse> {
       );
     }
 
-    if (status === 'completed' && updated.userId) {
-      const targetUserId = (updated.userId as any)._id || updated.userId;
-      const updatedUser = await User.findByIdAndUpdate(
-        targetUserId,
-        { $inc: { balance: updated.actualAmount } },
-        { new: true }
-      );
-
-      if (updatedUser) {
-        const balanceAfter = updatedUser.balance;
-        const balanceBefore = balanceAfter - updated.actualAmount;
-
-        await Transaction.create({
-          userId: updatedUser._id,
-          type: 'deposit',
-          amount: updated.actualAmount,
-          status: 'completed',
-          method: 'card',
-          description: `Nạp thẻ cào ${updated.cardType.toUpperCase()} mệnh giá ${updated.amount.toLocaleString('vi-VN')}đ (Seri: ${updated.serial})`,
-          balanceBefore,
-          balanceAfter,
+    if (status === 'completed') {
+      const targetUserId = (updated.userId as any)?._id || existingCard.userId;
+      let updatedUser;
+      try {
+        updatedUser = await User.findByIdAndUpdate(
+          targetUserId,
+          { $inc: { balance: updated.actualAmount } },
+          { new: true }
+        );
+      } catch (creditErr) {
+        await CardDeposit.findByIdAndUpdate(id, {
+          $set: { status: existingCard.status },
+          $unset: { processedAt: 1 },
         });
+        throw creditErr;
       }
+
+      if (!updatedUser) {
+        await CardDeposit.findByIdAndUpdate(id, {
+          $set: { status: existingCard.status },
+          $unset: { processedAt: 1 },
+        });
+        return NextResponse.json(
+          { error: 'Không tìm thấy tài khoản người dùng để cộng tiền thẻ cào' },
+          { status: 404 }
+        );
+      }
+
+      const balanceAfter = updatedUser.balance;
+      const balanceBefore = balanceAfter - updated.actualAmount;
+
+      await Transaction.create({
+        userId: updatedUser._id,
+        type: 'deposit',
+        amount: updated.actualAmount,
+        status: 'completed',
+        method: 'card',
+        relatedOrderId: updated._id,
+        relatedModel: 'CardDeposit',
+        description: `Nạp thẻ cào ${updated.cardType.toUpperCase()} mệnh giá ${updated.amount.toLocaleString('vi-VN')}đ (Seri: ${updated.serial})`,
+        balanceBefore,
+        balanceAfter,
+      });
     }
 
     await logAction({

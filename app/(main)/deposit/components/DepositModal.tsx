@@ -52,6 +52,7 @@ export function DepositModal({
   const { user } = useAuth();
   const { settings } = useSettingsContext();
   const minDepositAmount = settings?.minDeposit || 10000;
+  const maxDepositAmount = settings?.maxDeposit || 50000000;
 
   const [mounted, setMounted] = useState(false);
   const [amount, setAmount] = useState<string>("");
@@ -74,7 +75,7 @@ export function DepositModal({
   const adminBonusPercent = user?.bonusPercentage || 0;
   const bonusPercent = Math.max(tierBonusPercent, adminBonusPercent);
 
-  const bonusAmount = (numericAmount * bonusPercent) / 100;
+  const bonusAmount = Math.floor((numericAmount * bonusPercent) / 100);
   const totalReceived = numericAmount + bonusAmount;
 
   const cleanupStreams = () => {
@@ -131,6 +132,10 @@ export function DepositModal({
             }
             handleClose();
           }, 1500);
+        } else if (result.success && (result.data === "failed" || result.data === "expired")) {
+          clearInterval(pollInterval);
+          setPaymentStatus("failed");
+          setIsCheckingPayment(false);
         }
       } catch (error) {
         console.error("Polling error:", error);
@@ -168,6 +173,10 @@ export function DepositModal({
             }
             handleClose();
           }, 1500);
+        } else if (data.status === "failed" || data.status === "expired") {
+          cleanupStreams();
+          setPaymentStatus("failed");
+          setIsCheckingPayment(false);
         } else if (data.status === "timeout") {
           eventSource.close();
           eventSourceRef.current = null;
@@ -194,6 +203,10 @@ export function DepositModal({
   const generateQR = async () => {
     if (numericAmount < minDepositAmount) {
       toast.error(`Số tiền nạp tối thiểu là ${minDepositAmount.toLocaleString("vi-VN")} VNĐ`);
+      return;
+    }
+    if (numericAmount > maxDepositAmount) {
+      toast.error(`Số tiền nạp tối đa là ${maxDepositAmount.toLocaleString("vi-VN")} VNĐ`);
       return;
     }
 
@@ -399,8 +412,9 @@ export function DepositModal({
                     <button
                       type="button"
                       onClick={() => {
-                        navigator.clipboard.writeText(`nap tien ${orderCode}`);
-                        toast.success("Đã sao chép nội dung chuyển khoản!");
+                        const content = payosInfo?.description || `NT${orderCode}`;
+                        navigator.clipboard.writeText(content);
+                        toast.success(`Đã sao chép nội dung CK: ${content}`);
                       }}
                       className="inline-flex items-center gap-1 px-2 py-1 bg-white dark:bg-slate-700 border border-gray-200 dark:border-slate-600 rounded text-purple-600 dark:text-purple-400 hover:bg-purple-50 font-medium"
                     >

@@ -49,10 +49,17 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Kiểm tra status
-    if (user.status === 'blocked') {
+    // Kiểm tra phiên token và trạng thái hoạt động
+    if ((user.tokenVersion ?? 0) !== (payload.tokenVersion ?? 0)) {
       return NextResponse.json(
-        { success: false, error: 'Your account has been blocked' },
+        { success: false, error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' },
+        { status: 401 }
+      );
+    }
+
+    if (user.status !== 'active') {
+      return NextResponse.json(
+        { success: false, error: 'Tài khoản của bạn đang bị khóa hoặc chờ kích hoạt.' },
         { status: 403 }
       );
     }

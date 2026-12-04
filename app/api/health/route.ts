@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const status = {
-    status: 'UP',
+    status: 'DOWN' as 'UP' | 'DEGRADED' | 'DOWN',
     timestamp: new Date().toISOString(),
     services: {
       database: 'DOWN',
@@ -17,13 +17,18 @@ export async function GET() {
 
   try {
     // 1. Check MongoDB Connection
-    await connectDB();
-    if (mongoose.connection.readyState === 1) {
+    const conn = await connectDB();
+    if (conn && mongoose.connection.readyState === 1) {
       status.services.database = 'UP';
+      status.status = 'UP';
+    } else {
+      status.services.database = 'DOWN';
+      status.status = 'DOWN';
     }
-  } catch (err: any) {
-    status.status = 'DEGRADED';
-    status.services.database = `ERROR: ${err.message}`;
+  } catch (err) {
+    console.error('[Health] Database check failed:', err);
+    status.status = 'DOWN';
+    status.services.database = 'DOWN';
   }
 
   try {
@@ -34,14 +39,16 @@ export async function GET() {
       const latency = Date.now() - start;
       status.services.redis = `UP (${latency}ms)`;
     }
-  } catch (err: any) {
-    status.status = 'DEGRADED';
-    status.services.redis = `ERROR: ${err.message}`;
+  } catch (err) {
+    console.error('[Health] Redis check failed:', err);
+    if (status.status === 'UP') {
+      status.status = 'DEGRADED';
+    }
+    status.services.redis = 'DEGRADED';
   }
 
-  // Return HTTP 200 if all services are UP, otherwise 500
   const isHealthy = status.services.database === 'UP';
-  const httpStatus = isHealthy ? 200 : 500;
+  const httpStatus = isHealthy ? 200 : 503;
 
   return NextResponse.json(status, {
     status: httpStatus,

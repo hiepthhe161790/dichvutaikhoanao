@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
 import User from '@/lib/models/User';
 import Product from '@/lib/models/Product';
+import Account from '@/lib/models/Account';
 import Transaction from '@/lib/models/Transaction';
 import { getTokenFromCookies } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
@@ -172,12 +173,25 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ success: false, error: 'Đơn hàng này đã được hoàn tiền trước đó' }, { status: 409 });
       }
 
+      if (order.status !== 'completed' || order.paymentStatus !== 'paid') {
+        return NextResponse.json(
+          {
+            success: false,
+            error:
+              order.status === 'pending'
+                ? 'Đơn hàng đang treo đối soát kho ngoài. Vui lòng hoàn tiền tại mục Nhật ký mua hàng kho ngoài (Providers).'
+                : 'Chỉ có thể hoàn tiền cho đơn hàng đã hoàn thành và đã thanh toán.',
+          },
+          { status: 400 }
+        );
+      }
+
       const refundAmount = order.totalPrice;
       const targetUserId = order.userId;
 
       // Atomic update order status
       const updatedOrder = await Order.findOneAndUpdate(
-        { _id: orderId, status: { $ne: 'refunded' } },
+        { _id: orderId, status: 'completed', paymentStatus: 'paid' },
         { $set: { status: 'refunded' } },
         { new: true }
       );
@@ -186,9 +200,35 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json({ success: false, error: 'Đơn hàng đã được hoàn tiền bởi tiến trình khác' }, { status: 409 });
       }
 
+      // Gỡ quyền sở hữu trực tiếp trên các Account nội bộ đã bán cho đơn này để chặn truy xuất lại qua /api/accounts/[id]
+      const accountIdsToRevoke: mongoose.Types.ObjectId[] = [];
+      if (updatedOrder.accountId) accountIdsToRevoke.push(updatedOrder.accountId);
+      if (Array.isArray(updatedOrder.accounts)) {
+        for (const acc of updatedOrder.accounts) {
+          if (acc?._id && mongoose.Types.ObjectId.isValid(acc._id)) {
+            accountIdsToRevoke.push(new mongoose.Types.ObjectId(acc._id));
+          }
+        }
+      }
+      if (accountIdsToRevoke.length > 0) {
+        await Account.updateMany(
+          { _id: { $in: accountIdsToRevoke } },
+          { $unset: { soldTo: 1 }, $set: { notes: `Đã hoàn tiền đơn #${orderId.toString().slice(-8).toUpperCase()}` } }
+        );
+      }
+
+      const qtyToDecrement = Math.max(1, Number(updatedOrder.quantity) || 1);
       const updatedUser = await User.findByIdAndUpdate(
         targetUserId,
-        { $inc: { balance: refundAmount, totalSpent: -refundAmount } },
+        [
+          {
+            $set: {
+              balance: { $add: ['$balance', refundAmount] },
+              totalSpent: { $max: [0, { $subtract: ['$totalSpent', refundAmount] }] },
+              totalPurchased: { $max: [0, { $subtract: ['$totalPurchased', qtyToDecrement] }] },
+            },
+          },
+        ],
         { new: true }
       );
 
@@ -202,8 +242,9 @@ export async function PATCH(request: NextRequest) {
           amount: refundAmount,
           status: 'completed',
           method: 'wallet',
-          description: `Hoàn tiền đơn hàng tài khoản #${orderId.toString().slice(-8).toUpperCase()}${reason ? ` (Lý do: ${reason})` : ''}`,
+          description: `Hoàn tiền đơn hàng tài khoản #${orderId.toString().slice(-8).toUpperCase()}${reason ? ` (Lý do: ${String(reason).trim().slice(0, 150)})` : ''}`,
           relatedOrderId: updatedOrder._id,
+          relatedModel: 'Order',
           balanceBefore,
           balanceAfter,
         });
@@ -248,6 +289,20 @@ export async function DELETE(request: NextRequest) {
     const orderId = searchParams.get('orderId');
     if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
       return NextResponse.json({ success: false, error: 'Mã đơn hàng không hợp lệ' }, { status: 400 });
+    }
+
+    const existingOrder = await Order.findById(orderId).lean<any>();
+    if (!existingOrder) {
+      return NextResponse.json({ success: false, error: 'Không tìm thấy đơn hàng' }, { status: 404 });
+    }
+    if (existingOrder.status === 'pending') {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Không thể xóa đơn hàng đang treo chờ đối soát. Vui lòng hoàn tiền hoặc xác nhận giao hàng trước.',
+        },
+        { status: 400 }
+      );
     }
 
     const deletedOrder = await Order.findByIdAndDelete(orderId);

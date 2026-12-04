@@ -29,15 +29,18 @@ export function StructuredData() {
     description: 'Dịch vụ cung cấp tài khoản Shopee, TikTok, Gmail, Hotmail chất lượng cao, giao ngay 24/7',
   };
 
+  const safeJsonLd = (schema: unknown) =>
+    JSON.stringify(schema).replace(/</g, '\\u003c');
+
   return (
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationSchema) }}
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(organizationSchema) }}
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSchema) }}
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(websiteSchema) }}
       />
     </>
   );

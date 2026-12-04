@@ -1,10 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import User from '@/lib/models/User';
-import { verifyToken, getTokenFromCookies } from '@/lib/jwt';
+import { verifyToken, getTokenFromCookies, generateToken, setTokenCookie } from '@/lib/jwt';
 import { verifyPassword, hashPassword, isStrongPassword } from '@/lib/auth';
+import { invalidateUserAuthCache } from '@/lib/middleware/auth';
+import { logAction } from '@/lib/utils/logger';
+import { getClientIP } from '@/lib/rate-limiter';
 
-// POST /api/auth/change-password - Đổi mật khẩu
+// POST /api/auth/change-password - Đổi mật khẩu & thu hồi các phiên JWT cũ
 export async function POST(request: NextRequest) {
   try {
     const conn = await connectDB();
@@ -15,10 +18,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Lấy token từ header hoặc cookies
     let token: string | null | undefined = request.headers
       .get('authorization')
-      ?.replace('Bearer ', '');
+      ?.replace('Bearer ', '')
+      ?.trim();
 
     if (!token) {
       token = await getTokenFromCookies();
@@ -31,7 +34,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Xác thực token
     const payload = verifyToken(token);
     if (!payload) {
       return NextResponse.json(
@@ -41,9 +43,10 @@ export async function POST(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { oldPassword, newPassword, confirmPassword } = body;
+    const oldPassword = typeof body?.oldPassword === 'string' ? body.oldPassword : '';
+    const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
+    const confirmPassword = typeof body?.confirmPassword === 'string' ? body.confirmPassword : '';
 
-    // Validation
     if (!oldPassword || !newPassword || !confirmPassword) {
       return NextResponse.json(
         { success: false, error: 'Vui lòng điền đầy đủ thông tin mật khẩu' },
@@ -51,18 +54,23 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate password strength
+    if (oldPassword.length > 128) {
+      return NextResponse.json(
+        { success: false, error: 'Mật khẩu hiện tại không chính xác' },
+        { status: 401 }
+      );
+    }
+
     if (!isStrongPassword(newPassword)) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Mật khẩu mới phải có ít nhất 8 ký tự, bao gồm chữ hoa, chữ thường và chữ số',
+          error: 'Mật khẩu mới phải có từ 8 đến 128 ký tự, bao gồm chữ hoa, chữ thường và chữ số',
         },
         { status: 400 }
       );
     }
 
-    // Kiểm tra password match
     if (newPassword !== confirmPassword) {
       return NextResponse.json(
         { success: false, error: 'Mật khẩu xác nhận không trùng khớp' },
@@ -70,7 +78,6 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Lấy user từ database
     const user = await User.findById(payload.userId);
     if (!user) {
       return NextResponse.json(
@@ -79,7 +86,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Kiểm tra mật khẩu cũ
+    if (user.status !== 'active') {
+      return NextResponse.json(
+        { success: false, error: 'Tài khoản đang bị khóa hoặc tạm ngưng' },
+        { status: 403 }
+      );
+    }
+
+    if ((user.tokenVersion ?? 0) !== (payload.tokenVersion ?? 0)) {
+      return NextResponse.json(
+        { success: false, error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' },
+        { status: 401 }
+      );
+    }
+
     const isOldPasswordValid = await verifyPassword(oldPassword, user.password);
     if (!isOldPasswordValid) {
       return NextResponse.json(
@@ -88,12 +108,33 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Hash mật khẩu mới
     const hashedNewPassword = await hashPassword(newPassword);
+    const nextTokenVersion = (user.tokenVersion ?? 0) + 1;
 
-    // Cập nhật mật khẩu
     user.password = hashedNewPassword;
+    user.tokenVersion = nextTokenVersion;
     await user.save();
+
+    await invalidateUserAuthCache(user._id.toString());
+
+    // Cấp lại cookie mới cho phiên hiện tại để người dùng không bị văng trên chính trình duyệt đang dùng
+    const freshToken = generateToken({
+      userId: user._id.toString(),
+      email: user.email,
+      role: user.role,
+      tokenVersion: nextTokenVersion,
+    });
+    await setTokenCookie(freshToken);
+
+    await logAction({
+      action: 'update_password',
+      actor: user._id.toString(),
+      actorRole: user.role,
+      target: 'user',
+      targetId: user._id.toString(),
+      ipAddress: getClientIP(request),
+      description: 'Người dùng đổi mật khẩu và thu hồi các phiên đăng nhập cũ',
+    });
 
     return NextResponse.json({
       success: true,

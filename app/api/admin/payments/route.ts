@@ -192,10 +192,10 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const validStatuses = ['pending', 'completed', 'failed'];
+    const validStatuses = ['pending', 'completed', 'failed', 'expired'];
     if (!validStatuses.includes(status)) {
       return NextResponse.json(
-        { success: false, error: 'Invalid status' },
+        { success: false, error: 'Trạng thái không hợp lệ' },
         { status: 400 }
       );
     }
@@ -205,25 +205,36 @@ export async function PATCH(request: NextRequest) {
     const existingInvoice = await Invoice.findById(invoiceId).lean<any>();
     if (!existingInvoice) {
       return NextResponse.json(
-        { success: false, error: 'Invoice not found' },
+        { success: false, error: 'Không tìm thấy hóa đơn' },
         { status: 404 }
       );
     }
 
     const oldStatus = existingInvoice.status;
-    const newStatus = status as 'pending' | 'completed' | 'failed';
+    const newStatus = status as 'pending' | 'completed' | 'failed' | 'expired';
     const creditAmount = (existingInvoice.amount || 0) + (existingInvoice.bonus || 0);
 
     if (oldStatus === newStatus) {
       const user = await User.findById(existingInvoice.userId).select('email username').lean();
       return NextResponse.json({
         success: true,
-        message: 'Invoice status unchanged',
+        message: 'Trạng thái hóa đơn không thay đổi',
         data: {
           ...existingInvoice,
           userId: user,
         },
       });
+    }
+
+    // Prevent moving a completed invoice back to pending/expired (avoids PayOS cron auto-re-credit loop!)
+    if (oldStatus === 'completed' && newStatus !== 'failed') {
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Hóa đơn đã duyệt chỉ có thể chuyển sang trạng thái Từ chối (Thu hồi số dư), không thể chuyển về Đang xử lý.',
+        },
+        { status: 400 }
+      );
     }
 
     let updatedInvoice;
@@ -233,7 +244,7 @@ export async function PATCH(request: NextRequest) {
       updatedInvoice = await Invoice.findOneAndUpdate(
         { _id: invoiceId, status: { $ne: 'completed' } },
         {
-          $set: { status: 'completed', paymentDate: new Date() },
+          $set: { status: 'completed', paymentDate: new Date(), isReversed: false },
           $unset: { expiresAt: 1 },
         },
         { new: true }
@@ -246,29 +257,49 @@ export async function PATCH(request: NextRequest) {
         );
       }
 
-      const updatedUser = await User.findByIdAndUpdate(
-        existingInvoice.userId,
-        { $inc: { balance: creditAmount } },
-        { new: true }
-      );
-
-      if (updatedUser) {
-        const balanceAfter = updatedUser.balance;
-        const balanceBefore = balanceAfter - creditAmount;
-
-        await Transaction.create({
-          userId: updatedUser._id,
-          type: 'deposit',
-          amount: creditAmount,
-          status: 'completed',
-          method: existingInvoice.paymentMethod === 'manual' ? 'manual' : 'payos',
-          description: `Admin duyệt hóa đơn nạp tiền #${existingInvoice.orderCode}`,
-          balanceBefore,
-          balanceAfter,
+      let updatedUser;
+      try {
+        updatedUser = await User.findByIdAndUpdate(
+          existingInvoice.userId,
+          { $inc: { balance: creditAmount } },
+          { new: true }
+        );
+      } catch (creditErr) {
+        await Invoice.findByIdAndUpdate(invoiceId, {
+          $set: { status: oldStatus },
+          $unset: { paymentDate: 1 },
         });
+        throw creditErr;
       }
+
+      if (!updatedUser) {
+        await Invoice.findByIdAndUpdate(invoiceId, {
+          $set: { status: oldStatus },
+          $unset: { paymentDate: 1 },
+        });
+        return NextResponse.json(
+          { success: false, error: 'Không tìm thấy tài khoản khách hàng để cộng tiền' },
+          { status: 404 }
+        );
+      }
+
+      const balanceAfter = updatedUser.balance;
+      const balanceBefore = balanceAfter - creditAmount;
+
+      await Transaction.create({
+        userId: updatedUser._id,
+        type: 'deposit',
+        amount: creditAmount,
+        status: 'completed',
+        method: existingInvoice.paymentMethod === 'manual' ? 'manual' : 'payos',
+        relatedOrderId: updatedInvoice._id,
+        relatedModel: 'Invoice',
+        description: `Admin duyệt hóa đơn nạp tiền #${existingInvoice.orderCode}`,
+        balanceBefore,
+        balanceAfter,
+      });
     } else if (oldStatus === 'completed') {
-      // Reversing a completed invoice: first ensure user has sufficient balance to deduct
+      // Reversing a completed invoice -> 'failed' (with isReversed: true so PayOS cron never re-credits it!)
       const updatedUser = await User.findOneAndUpdate(
         { _id: existingInvoice.userId, balance: { $gte: creditAmount } },
         { $inc: { balance: -creditAmount } },
@@ -279,7 +310,7 @@ export async function PATCH(request: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            error: 'Không thể hoàn tác hóa đơn đã duyệt vì người dùng không còn đủ số dư khả dụng trong ví.',
+            error: 'Không thể thu hồi hóa đơn đã duyệt vì người dùng không còn đủ số dư khả dụng trong ví.',
           },
           { status: 400 }
         );
@@ -287,12 +318,11 @@ export async function PATCH(request: NextRequest) {
 
       updatedInvoice = await Invoice.findOneAndUpdate(
         { _id: invoiceId, status: 'completed' },
-        { $set: { status: newStatus }, $unset: { paymentDate: 1 } },
+        { $set: { status: 'failed', isReversed: true }, $unset: { paymentDate: 1, expiresAt: 1 } },
         { new: true }
       );
 
       if (!updatedInvoice) {
-        // Rollback balance deduction if invoice state changed concurrently
         await User.findByIdAndUpdate(existingInvoice.userId, {
           $inc: { balance: creditAmount },
         });
@@ -307,11 +337,13 @@ export async function PATCH(request: NextRequest) {
 
       await Transaction.create({
         userId: updatedUser._id,
-        type: 'withdraw',
+        type: 'admin_adjust',
         amount: creditAmount,
         status: 'completed',
         method: 'system',
-        description: `Thu hồi số dư do Admin chuyển hóa đơn #${existingInvoice.orderCode} từ completed sang ${newStatus}`,
+        relatedOrderId: updatedInvoice._id,
+        relatedModel: 'Invoice',
+        description: `Thu hồi số dư do Admin hủy duyệt hóa đơn #${existingInvoice.orderCode}`,
         balanceBefore,
         balanceAfter,
       });

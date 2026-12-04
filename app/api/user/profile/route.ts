@@ -6,6 +6,8 @@ import CardDeposit from '@/lib/models/CardDeposit';
 import Order from '@/lib/models/Order';
 import ServiceOrder from '@/lib/models/ServiceOrder';
 import { verifyToken, getTokenFromCookies } from '@/lib/jwt';
+import { sanitizePlainText } from '@/lib/utils/html';
+import { invalidateUserAuthCache } from '@/lib/middleware/auth';
 
 async function computeUserFinancialStats(userId: any) {
   const [orderAgg, serviceOrderAgg, bankDeposits, cardDeposits] = await Promise.all([
@@ -153,10 +155,12 @@ export async function PUT(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { fullName, phone, email } = body;
+    const cleanFullName = sanitizePlainText(body?.fullName, 80);
+    const cleanPhone = typeof body?.phone === 'string' ? body.phone.replace(/[\s.-]/g, '').trim() : '';
+    const cleanEmail = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
 
     // Validation
-    if (!fullName || !phone || !email) {
+    if (!cleanFullName || !cleanPhone || !cleanEmail) {
       return NextResponse.json(
         { success: false, error: 'Vui lòng điền đầy đủ họ tên, số điện thoại và email' },
         { status: 400 }
@@ -165,7 +169,7 @@ export async function PUT(request: NextRequest) {
 
     // Validate email format
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    if (cleanEmail.length > 254 || !emailRegex.test(cleanEmail)) {
       return NextResponse.json(
         { success: false, error: 'Định dạng email không hợp lệ' },
         { status: 400 }
@@ -173,8 +177,8 @@ export async function PUT(request: NextRequest) {
     }
 
     // Validate phone format (Vietnam phone number)
-    const phoneRegex = /^(\+84|84|0)[3|5|7|8|9][0-9]{8}$/;
-    if (!phoneRegex.test(phone)) {
+    const phoneRegex = /^(\+84|84|0)(3|5|7|8|9|1[2689])[0-9]{8}$/;
+    if (!phoneRegex.test(cleanPhone)) {
       return NextResponse.json(
         { success: false, error: 'Số điện thoại không đúng định dạng Việt Nam (10 số)' },
         { status: 400 }
@@ -200,13 +204,13 @@ export async function PUT(request: NextRequest) {
     // Kiểm tra trùng email hoặc SĐT với người dùng khác
     const duplicateUser = await User.findOne({
       _id: { $ne: user._id },
-      $or: [{ email: email.toLowerCase() }, { phone }],
-    });
+      $or: [{ email: cleanEmail }, { phone: cleanPhone }],
+    }).lean<{ email?: string }>();
     if (duplicateUser) {
       return NextResponse.json(
         {
           success: false,
-          error: duplicateUser.email === email.toLowerCase()
+          error: duplicateUser.email === cleanEmail
             ? 'Địa chỉ email này đã được sử dụng bởi tài khoản khác'
             : 'Số điện thoại này đã được sử dụng bởi tài khoản khác',
         },
@@ -214,11 +218,17 @@ export async function PUT(request: NextRequest) {
       );
     }
 
+    const emailChanged = user.email !== cleanEmail;
+
     // Cập nhật thông tin
-    user.fullName = fullName.trim();
-    user.phone = phone.trim();
-    user.email = email.toLowerCase().trim();
+    user.fullName = cleanFullName;
+    user.phone = cleanPhone;
+    user.email = cleanEmail;
     await user.save();
+
+    if (emailChanged) {
+      await invalidateUserAuthCache(user._id.toString());
+    }
 
     const { totalPurchased, totalSpent, totalDeposited } = await computeUserFinancialStats(user._id);
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Invoice from '@/lib/models/Invoice';
+import CardDeposit from '@/lib/models/CardDeposit';
 import User from '@/lib/models/User';
 import { getTokenFromCookies } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
@@ -44,7 +45,7 @@ export async function GET(request: NextRequest) {
     const startDate = new Date(year, month - 1, 1);
     const endDate = new Date(year, month, 1);
 
-    const [yearlyRevenueAgg, monthStatsAgg, topUsers] = await Promise.all([
+    const [yearlyRevenueAgg, yearlyCardRevenueAgg, monthStatsAgg, monthCardStatsAgg, topUsers] = await Promise.all([
       Invoice.aggregate([
         {
           $match: {
@@ -56,6 +57,20 @@ export async function GET(request: NextRequest) {
           $group: {
             _id: { $month: '$createdAt' },
             total: { $sum: '$amount' },
+          },
+        },
+      ]),
+      CardDeposit.aggregate([
+        {
+          $match: {
+            status: 'completed',
+            createdAt: { $gte: yearStart, $lt: yearEnd },
+          },
+        },
+        {
+          $group: {
+            _id: { $month: '$createdAt' },
+            total: { $sum: { $ifNull: ['$actualAmount', 0] } },
           },
         },
       ]),
@@ -74,6 +89,20 @@ export async function GET(request: NextRequest) {
           },
         },
       ]),
+      CardDeposit.aggregate([
+        {
+          $match: {
+            createdAt: { $gte: startDate, $lt: endDate },
+          },
+        },
+        {
+          $group: {
+            _id: '$status',
+            count: { $sum: 1 },
+            totalAmount: { $sum: { $ifNull: ['$actualAmount', 0] } },
+          },
+        },
+      ]),
       User.find()
         .sort({ balance: -1 })
         .limit(10)
@@ -84,6 +113,9 @@ export async function GET(request: NextRequest) {
     const revenueByMonth = new Map<number, number>(
       yearlyRevenueAgg.map((item: { _id: number; total: number }) => [item._id, item.total])
     );
+    for (const cardItem of yearlyCardRevenueAgg as Array<{ _id: number; total: number }>) {
+      revenueByMonth.set(cardItem._id, (revenueByMonth.get(cardItem._id) || 0) + (cardItem.total || 0));
+    }
 
     const monthlyData = Array.from({ length: 12 }, (_, idx) => {
       const m = idx + 1;
@@ -126,6 +158,18 @@ export async function GET(request: NextRequest) {
         color: colors[statusKey] || '#6b7280',
       };
     });
+
+    for (const c of monthCardStatsAgg as Array<{ _id: string; count: number; totalAmount: number }>) {
+      totalInvoices += c.count;
+      if (c._id === 'completed') {
+        completedCount += c.count;
+        totalRevenue += c.totalAmount || 0;
+      } else if (c._id === 'pending' || c._id === 'processing') {
+        pendingCount += c.count;
+      } else if (c._id === 'failed') {
+        failedCount += c.count;
+      }
+    }
 
     const formattedTopUsers = topUsers.map((user: any, index: number) => ({
       id: user._id,

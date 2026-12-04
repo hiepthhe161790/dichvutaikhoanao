@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import ServicePricing from '@/lib/models/ServicePricing';
+import { getTokenFromCookies } from '@/lib/auth';
+import { verifyToken } from '@/lib/jwt';
 
-// Seed initial data cho service pricing
-export async function GET(request: NextRequest) {
+// POST /api/admin/service-pricing/seed - Khởi tạo dữ liệu mẫu bảng giá dịch vụ (Admin only)
+export async function POST(request: NextRequest) {
   try {
+    const headerRole = request.headers.get('x-user-role');
+    const token = getTokenFromCookies(request);
+    const decoded = token ? verifyToken(token) : null;
+    if ((headerRole || decoded?.role) !== 'admin') {
+      return NextResponse.json({ success: false, error: 'Admin access required' }, { status: 403 });
+    }
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(

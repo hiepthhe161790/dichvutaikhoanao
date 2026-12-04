@@ -21,16 +21,19 @@ export function isValidEmail(email: string): boolean {
 
 // Validate phone format (Việt Nam)
 export function isValidPhone(phone: string): boolean {
-  const phoneRegex = /^(0|84)(3|5|7|8|9|1[2689])\d{8}$/;
-  return phoneRegex.test(phone.replace(/\D/g, ''));
+  if (typeof phone !== 'string') return false;
+  const cleaned = phone.replace(/[\s.-]/g, '');
+  const phoneRegex = /^(\+84|84|0)(3|5|7|8|9|1[2689])\d{8}$/;
+  return phoneRegex.test(cleaned);
 }
 
 // Validate password strength
 export function isStrongPassword(password: string): boolean {
-  // Ít nhất 8 ký tự, có chữ hoa, chữ thường, số
+  // Ít nhất 8 ký tự (tối đa 128 ký tự tránh bcrypt DoS), có chữ hoa, chữ thường, số
   return (
     typeof password === 'string' &&
     password.length >= 8 &&
+    password.length <= 128 &&
     /[a-z]/.test(password) &&
     /[A-Z]/.test(password) &&
     /\d/.test(password)
@@ -47,6 +50,7 @@ export function sanitizeUser(user: any) {
     resetPasswordExpires: _resetPasswordExpires,
     resetPasswordAttempts: _resetPasswordAttempts,
     apiKey: _apiKey,
+    tokenVersion: _tokenVersion,
     ...rest
   } = raw;
   return rest;

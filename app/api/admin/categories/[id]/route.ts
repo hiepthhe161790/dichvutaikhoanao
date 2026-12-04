@@ -1,14 +1,20 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Category from '@/lib/models/Category';
+import Product from '@/lib/models/Product';
+import { invalidateCacheByPrefix } from '@/lib/cache-helper';
 
-// GET /api/categories/[id] - Lấy chi tiết category
+// GET /api/admin/categories/[id] - Lấy chi tiết category
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
     const params = await context.params;
+    if (!mongoose.Types.ObjectId.isValid(params.id)) {
+      return NextResponse.json({ success: false, error: 'Invalid category ID' }, { status: 400 });
+    }
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -38,13 +44,16 @@ export async function GET(
   }
 }
 
-// PUT /api/categories/[id] - Cập nhật category
+// PUT /api/admin/categories/[id] - Cập nhật category
 export async function PUT(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
     const params = await context.params;
+    if (!mongoose.Types.ObjectId.isValid(params.id)) {
+      return NextResponse.json({ success: false, error: 'Invalid category ID' }, { status: 400 });
+    }
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -54,20 +63,19 @@ export async function PUT(
     }
 
     const body = await request.json();
-    const { name, description, icon, image, displayOrder, status } = body;
+    const updateData: Record<string, unknown> = {};
+    if (typeof body.name === 'string' && body.name.trim()) updateData.name = body.name.trim();
+    if (typeof body.description === 'string') updateData.description = body.description.trim();
+    if (typeof body.icon === 'string') updateData.icon = body.icon.trim();
+    if (typeof body.image === 'string') updateData.image = body.image.trim();
+    if (body.displayOrder !== undefined && Number.isFinite(Number(body.displayOrder))) {
+      updateData.displayOrder = Number(body.displayOrder);
+    }
+    if (body.status === 'active' || body.status === 'inactive') {
+      updateData.status = body.status;
+    }
 
-    const category = await Category.findByIdAndUpdate(
-      params.id,
-      {
-        name,
-        description,
-        icon,
-        image,
-        displayOrder,
-        status,
-      },
-      { new: true }
-    );
+    const category = await Category.findByIdAndUpdate(params.id, { $set: updateData }, { new: true });
 
     if (!category) {
       return NextResponse.json(
@@ -75,6 +83,9 @@ export async function PUT(
         { status: 404 }
       );
     }
+
+    await invalidateCacheByPrefix('categories:');
+    await invalidateCacheByPrefix('products:');
 
     return NextResponse.json({
       success: true,
@@ -90,18 +101,32 @@ export async function PUT(
   }
 }
 
-// DELETE /api/categories/[id] - Xóa category
+// DELETE /api/admin/categories/[id] - Xóa category (chặn xóa nếu còn sản phẩm)
 export async function DELETE(
-  request: NextRequest,
+  _request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
     const params = await context.params;
+    if (!mongoose.Types.ObjectId.isValid(params.id)) {
+      return NextResponse.json({ success: false, error: 'Invalid category ID' }, { status: 400 });
+    }
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
         { success: false, error: 'Database not available' },
         { status: 503 }
+      );
+    }
+
+    const linkedProductCount = await Product.countDocuments({ category: params.id });
+    if (linkedProductCount > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Danh mục đang chứa ${linkedProductCount} sản phẩm. Vui lòng chuyển sản phẩm sang danh mục khác hoặc tạm ẩn danh mục thay vì xóa.`,
+        },
+        { status: 400 }
       );
     }
 
@@ -112,6 +137,9 @@ export async function DELETE(
         { status: 404 }
       );
     }
+
+    await invalidateCacheByPrefix('categories:');
+    await invalidateCacheByPrefix('products:');
 
     return NextResponse.json({
       success: true,

@@ -11,9 +11,12 @@ import { resend } from '@/lib/resend';
 import { calculateBonusPercentage } from '@/lib/utils/bonus-utils';
 import { logAction } from '@/lib/utils/logger';
 import { sendTelegramAlert } from '@/lib/notifications/telegram';
+import { escapeHtml } from '@/lib/utils/html';
+import { apiLimiter } from '@/lib/rate-limiter';
 
-const MIN_DEPOSIT_AMOUNT = 10_000;
-const MAX_DEPOSIT_AMOUNT = 500_000_000;
+const HARD_MIN_DEPOSIT = 10_000;
+const HARD_MAX_DEPOSIT = 500_000_000;
+const MAX_PENDING_INVOICES_PER_USER = 5;
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,6 +25,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized' },
         { status: 401 }
+      );
+    }
+
+    const allowed = await apiLimiter.isAllowed(`deposit:${userId}`);
+    if (!allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.' },
+        { status: 429 }
       );
     }
 
@@ -35,29 +46,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const numericAmount =
-      typeof amount === 'number' ? amount : Number(String(amount ?? '').trim());
-
-    if (
-      !Number.isSafeInteger(numericAmount) ||
-      numericAmount < MIN_DEPOSIT_AMOUNT ||
-      numericAmount > MAX_DEPOSIT_AMOUNT
-    ) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: `Số tiền nạp phải là số nguyên từ ${MIN_DEPOSIT_AMOUNT.toLocaleString('vi-VN')} đến ${MAX_DEPOSIT_AMOUNT.toLocaleString('vi-VN')} VNĐ`,
-        },
-        { status: 400 }
-      );
-    }
-
     await connectDB();
 
-    const user = await User.findById(userId);
+    const [user, settings] = await Promise.all([
+      User.findById(userId),
+      Settings.findOne().lean<{
+        enableAutoDeposit?: boolean;
+        enableManualDeposit?: boolean;
+        minDeposit?: number;
+        maxDeposit?: number;
+        platformEmail?: string;
+      }>(),
+    ]);
+
     if (!user) {
       return NextResponse.json(
-        { success: false, error: 'User not found' },
+        { success: false, error: 'Không tìm thấy tài khoản người dùng' },
         { status: 404 }
       );
     }
@@ -69,10 +73,49 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (method === 'manual' && bankAccountId) {
-      if (!mongoose.Types.ObjectId.isValid(bankAccountId)) {
+    // Enforce Admin Settings gateway toggles
+    if (method === 'payos' && settings && settings.enableAutoDeposit === false) {
+      return NextResponse.json(
+        { success: false, error: 'Cổng nạp tự động PayOS đang tạm bảo trì. Vui lòng chọn Nạp thủ công.' },
+        { status: 403 }
+      );
+    }
+
+    if (method === 'manual' && settings && settings.enableManualDeposit === false) {
+      return NextResponse.json(
+        { success: false, error: 'Cổng nạp chuyển khoản thủ công đang tạm ngưng. Vui lòng chọn Nạp tự động.' },
+        { status: 403 }
+      );
+    }
+
+    const minDeposit = Math.max(HARD_MIN_DEPOSIT, Number(settings?.minDeposit) || HARD_MIN_DEPOSIT);
+    const maxDeposit = Math.min(
+      HARD_MAX_DEPOSIT,
+      Math.max(minDeposit, Number(settings?.maxDeposit) || 50_000_000)
+    );
+
+    const numericAmount =
+      typeof amount === 'number' ? amount : Number(String(amount ?? '').trim());
+
+    if (
+      !Number.isSafeInteger(numericAmount) ||
+      numericAmount < minDeposit ||
+      numericAmount > maxDeposit
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Số tiền nạp phải là số nguyên từ ${minDeposit.toLocaleString('vi-VN')} đến ${maxDeposit.toLocaleString('vi-VN')} VNĐ`,
+        },
+        { status: 400 }
+      );
+    }
+
+    // Require valid active bankAccountId for manual deposits
+    if (method === 'manual') {
+      if (!bankAccountId || typeof bankAccountId !== 'string' || !mongoose.Types.ObjectId.isValid(bankAccountId)) {
         return NextResponse.json(
-          { success: false, error: 'Tài khoản ngân hàng không hợp lệ' },
+          { success: false, error: 'Vui lòng chọn tài khoản ngân hàng nhận tiền hợp lệ' },
           { status: 400 }
         );
       }
@@ -85,6 +128,28 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const now = new Date();
+    // Auto-expire overdue pending invoices of this user before counting active ones
+    await Invoice.updateMany(
+      { userId: user._id.toString(), status: 'pending', expiresAt: { $lt: now } },
+      { $set: { status: 'expired' } }
+    );
+
+    const activePendingCount = await Invoice.countDocuments({
+      userId: user._id.toString(),
+      status: 'pending',
+    });
+
+    if (activePendingCount >= MAX_PENDING_INVOICES_PER_USER) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Bạn đang có ${activePendingCount} hóa đơn chờ thanh toán. Vui lòng hoàn tất hoặc chờ hết hạn trước khi tạo thêm.`,
+        },
+        { status: 429 }
+      );
+    }
+
     // Calculate integer bonus amount
     const tierBonusPercent = calculateBonusPercentage(numericAmount);
     const adminBonusPercent = user.bonusPercentage || 0;
@@ -92,18 +157,25 @@ export async function POST(request: NextRequest) {
     const bonusAmount = Math.floor((numericAmount * bonusPercent) / 100);
     const totalAmount = numericAmount + bonusAmount;
 
-    // Generate unique orderCode using CSPRNG
-    let orderCode = Math.floor(Date.now() / 1000) * 10000 + crypto.randomInt(0, 10000);
+    // Generate unique 7-digit orderCode so `NT${orderCode}` is strictly <= 9 chars (compatible with ALL PayOS banks)
+    let orderCode = crypto.randomInt(1_000_000, 10_000_000);
     let exists = await Invoice.exists({ orderCode });
-    while (exists) {
-      orderCode = Math.floor(Date.now() / 1000) * 10000 + crypto.randomInt(0, 10000);
+    let retries = 0;
+    while (exists && retries < 15) {
+      orderCode = crypto.randomInt(1_000_000, 10_000_000);
       exists = await Invoice.exists({ orderCode });
+      retries++;
+    }
+    if (exists) {
+      orderCode = Number(String(Date.now()).slice(-7));
     }
 
-    const safeDescription = `nap tien ${orderCode}`.slice(0, 25);
+    const safeDescription = `NT${orderCode}`.slice(0, 9);
 
     let checkoutUrl = '';
     let qrCode = '';
+    const payosExpiryMs = 30 * 60 * 1000; // 30 minutes
+    const manualExpiryMs = 24 * 60 * 60 * 1000; // 24 hours
 
     if (method === 'payos') {
       const checksumKey = process.env.PAYOS_CHECKSUM_KEY;
@@ -121,6 +193,7 @@ export async function POST(request: NextRequest) {
       const appBaseUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/+$/, '');
       const cancelUrl = `${appBaseUrl}/deposit?status=cancelled`;
       const returnUrl = `${appBaseUrl}/deposit?status=success`;
+      const expiredAtUnix = Math.floor((now.getTime() + payosExpiryMs) / 1000);
 
       const rawData = `amount=${numericAmount}&cancelUrl=${cancelUrl}&description=${safeDescription}&orderCode=${orderCode}&returnUrl=${returnUrl}`;
       const signature = crypto.createHmac('sha256', checksumKey).update(rawData).digest('hex');
@@ -134,6 +207,7 @@ export async function POST(request: NextRequest) {
             description: safeDescription,
             cancelUrl,
             returnUrl,
+            expiredAt: expiredAtUnix,
             signature,
           },
           {
@@ -154,7 +228,7 @@ export async function POST(request: NextRequest) {
       } catch (payosErr: any) {
         console.error('PayOS integration error:', payosErr.response?.data || payosErr.message);
         return NextResponse.json(
-          { success: false, error: 'Không thể tạo mã QR thanh toán PayOS' },
+          { success: false, error: 'Không thể tạo mã QR thanh toán PayOS. Vui lòng thử lại hoặc chọn Nạp thủ công.' },
           { status: 502 }
         );
       }
@@ -170,32 +244,32 @@ export async function POST(request: NextRequest) {
       description: safeDescription,
       paymentMethod: method,
       ...(bankAccountId && { bankAccountId }),
-      expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+      expiresAt: new Date(now.getTime() + (method === 'payos' ? payosExpiryMs : manualExpiryMs)),
       ...(qrCode && { qrCode }),
       ...(checkoutUrl && { checkoutUrl }),
     });
 
     const savedInvoice = await invoice.save();
 
+    const safeUserDisplay = escapeHtml(`${user.fullName} (${user.email})`);
+
     if (method === 'manual' && resend) {
       (async () => {
         try {
-          const settings = await Settings.findOne().lean<{ platformEmail?: string }>();
           if (settings && settings.platformEmail) {
-            const userDisplay = `${user.fullName} (${user.email})`;
             const emailName = process.env.EMAIL_NAME || 'Admin Notification';
             const emailSender = process.env.EMAIL_VERIFIED_SENDER || 'onboarding@resend.dev';
 
             await resend.emails.send({
               from: `${emailName} <${emailSender}>`,
               to: [settings.platformEmail],
-              subject: `💰 Yêu cầu nạp tiền mới: ${orderCode}`,
+              subject: `💰 Yêu cầu nạp tiền mới: #${orderCode}`,
               html: `
                 <h2>Yêu cầu nạp tiền thủ công mới</h2>
-                <p><strong>Người dùng:</strong> ${userDisplay}</p>
-                <p><strong>Mã giao dịch:</strong> ${orderCode}</p>
+                <p><strong>Người dùng:</strong> ${safeUserDisplay}</p>
+                <p><strong>Mã giao dịch:</strong> #${orderCode}</p>
                 <p><strong>Số tiền:</strong> ${numericAmount.toLocaleString('vi-VN')} VNĐ</p>
-                <p><strong>Nội dung CK:</strong> ${safeDescription}</p>
+                <p><strong>Nội dung CK:</strong> ${escapeHtml(safeDescription)}</p>
                 <br/>
                 <p>Vui lòng kiểm tra tài khoản ngân hàng và duyệt yêu cầu trên trang Quản trị.</p>
               `,
@@ -224,19 +298,20 @@ export async function POST(request: NextRequest) {
     (async () => {
       const telegramMessage =
         `<b>💰 Yêu cầu nạp tiền mới</b>\n` +
-        `• <b>Người dùng:</b> ${user.fullName} (${user.email})\n` +
+        `• <b>Người dùng:</b> ${safeUserDisplay}\n` +
         `• <b>Mã hóa đơn:</b> <code>${orderCode}</code>\n` +
         `• <b>Số tiền:</b> ${numericAmount.toLocaleString('vi-VN')} VNĐ\n` +
         `• <b>Hình thức:</b> ${method === 'payos' ? 'PayOS QR' : 'Chuyển khoản thủ công'}\n` +
-        `• <b>Nội dung CK ngân hàng:</b> <code>${safeDescription}</code>`;
+        `• <b>Nội dung CK ngân hàng:</b> <code>${escapeHtml(safeDescription)}</code>`;
       await sendTelegramAlert(telegramMessage);
     })();
 
     return NextResponse.json({
       success: true,
-      message: 'Deposit request created successfully',
+      message: 'Tạo yêu cầu nạp tiền thành công',
       data: {
         orderCode,
+        description: safeDescription,
         amount: numericAmount,
         bonus: bonusAmount,
         totalAmount,
@@ -249,7 +324,7 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     console.error('Deposit endpoint error:', error);
     return NextResponse.json(
-      { success: false, error: 'Internal server error' },
+      { success: false, error: 'Lỗi máy chủ nội bộ, vui lòng thử lại' },
       { status: 500 }
     );
   }

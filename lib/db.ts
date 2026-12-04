@@ -32,7 +32,9 @@ export async function connectDB() {
     cached.promise = mongoose
       .connect(MONGODB_URI, {
         bufferCommands: false,
-        // Cho phép retry để tránh race condition lần đầu
+        maxPoolSize: 10,
+        minPoolSize: 1,
+        maxIdleTimeMS: 30000,
         serverSelectionTimeoutMS: 10000,
         socketTimeoutMS: 30000,
       })

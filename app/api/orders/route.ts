@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Order from '@/lib/models/Order';
 import Account from '@/lib/models/Account';
 import Product from '@/lib/models/Product';
+import Category from '@/lib/models/Category';
 import User from '@/lib/models/User';
 import Transaction from '@/lib/models/Transaction';
 import ProductProviderMapping from '@/lib/models/ProductProviderMapping';
@@ -18,6 +19,8 @@ import { logAction } from '@/lib/utils/logger';
 import { sendTelegramAlert } from '@/lib/notifications/telegram';
 import { encrypt, decrypt } from '@/lib/encryption';
 import { acquireLock, releaseLock } from '@/lib/lock';
+import { escapeHtml } from '@/lib/utils/html';
+import { invalidateCache } from '@/lib/cache-helper';
 
 const MAX_ORDER_QUANTITY = 1000;
 
@@ -63,7 +66,7 @@ export async function GET(request: NextRequest) {
       Order.countDocuments(query),
       Order.find(query)
         .populate('productId', 'title price platform')
-        .populate('accountId')
+        .populate('accountId', '_id status')
         .populate('userId', '_id email username phone fullName balance totalSpent status')
         .sort({ createdAt: -1 })
         .skip((page - 1) * limit)
@@ -72,6 +75,13 @@ export async function GET(request: NextRequest) {
     ]);
 
     const orders = ordersRaw.map((order: any) => {
+      // Hide credentials if order was refunded or cancelled
+      if (order.status === 'refunded' || order.status === 'cancelled') {
+        delete order.account;
+        order.accounts = [];
+        return order;
+      }
+
       if (order.account) {
         order.account.password = decrypt(order.account.password);
         if (order.account.emailPassword) {
@@ -117,13 +127,13 @@ export async function POST(request: NextRequest) {
 
   try {
     const conn = await connectDB();
-    if (!conn) return NextResponse.json({ success: false, error: 'Database not available' }, { status: 503 });
+    if (!conn) return NextResponse.json({ success: false, error: 'Hệ thống cơ sở dữ liệu đang bận' }, { status: 503 });
 
     const token = getTokenFromCookies(request);
-    if (!token) return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    if (!token) return NextResponse.json({ success: false, error: 'Vui lòng đăng nhập để mua hàng' }, { status: 401 });
 
     const decoded = verifyToken(token);
-    if (!decoded) return NextResponse.json({ success: false, error: 'Invalid token' }, { status: 401 });
+    if (!decoded) return NextResponse.json({ success: false, error: 'Phiên đăng nhập không hợp lệ' }, { status: 401 });
     const userId = decoded.userId;
 
     const body = await request.json();
@@ -150,7 +160,7 @@ export async function POST(request: NextRequest) {
     userLockOwner = await acquireLock(userLockKey, 5, 200);
     if (!userLockOwner) {
       return NextResponse.json(
-        { success: false, error: 'Yêu cầu của bạn đang được xử lý, vui lòng không click liên tiếp.' },
+        { success: false, error: 'Yêu cầu của bạn đang được xử lý, vui lòng không bấm liên tiếp.' },
         { status: 409 }
       );
     }
@@ -166,12 +176,29 @@ export async function POST(request: NextRequest) {
     }
 
     const product = await Product.findById(productId);
-    if (!product) return NextResponse.json({ success: false, error: 'Product not found' }, { status: 404 });
+    if (!product) {
+      return NextResponse.json({ success: false, error: 'Không tìm thấy sản phẩm' }, { status: 404 });
+    }
+
+    if (product.status !== 'available') {
+      return NextResponse.json({ success: false, error: 'Sản phẩm hiện đã hết hàng hoặc tạm ngừng bán' }, { status: 400 });
+    }
+
+    if (!Number.isFinite(product.price) || product.price <= 0) {
+      return NextResponse.json({ success: false, error: 'Giá sản phẩm chưa được cấu hình hợp lệ' }, { status: 400 });
+    }
+
+    if (product.category && mongoose.Types.ObjectId.isValid(String(product.category))) {
+      const categoryActive = await Category.exists({ _id: product.category, status: 'active' });
+      if (!categoryActive) {
+        return NextResponse.json({ success: false, error: 'Danh mục sản phẩm này hiện đang tạm ẩn' }, { status: 400 });
+      }
+    }
 
     const totalPrice = product.price * numericQuantity;
 
     const user = await User.findById(userId).lean<{ status?: string; balance: number }>();
-    if (!user) return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 });
+    if (!user) return NextResponse.json({ success: false, error: 'Không tìm thấy người dùng' }, { status: 404 });
     if (user.status !== 'active') {
       return NextResponse.json(
         { success: false, error: 'Tài khoản của bạn đã bị khóa hoặc tạm ngưng giao dịch.' },
@@ -185,7 +212,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Dọn dẹp các tài khoản locked_temp bị treo quá 5 phút (nếu có) trước khi lấy hàng
+    // Dọn dẹp các tài khoản locked_temp bị treo quá 5 phút trước khi lấy hàng
     const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
     await Account.updateMany(
       { productId, status: 'locked_temp', lockedAt: { $lt: fiveMinutesAgo } },
@@ -255,7 +282,6 @@ export async function POST(request: NextRequest) {
             }
           );
         } catch (orderSaveErr) {
-          // Rollback user balance & release locked accounts if Order creation fails
           await User.findByIdAndUpdate(userId, {
             $inc: { balance: totalPrice, totalPurchased: -numericQuantity, totalSpent: -totalPrice },
           });
@@ -274,9 +300,10 @@ export async function POST(request: NextRequest) {
           method: 'wallet',
           description: `Mua ${numericQuantity} tài khoản ${product.title}`,
           relatedOrderId: order._id,
+          relatedModel: 'Order',
           balanceBefore,
           balanceAfter,
-        });
+        }).catch((txErr) => console.error('[Orders] Failed to record ledger entry:', txErr));
 
         const [newAvailableCount, totalAccountCount, hasActiveExternalMapping] = await Promise.all([
           Account.countDocuments({ productId, status: 'available' }),
@@ -287,8 +314,9 @@ export async function POST(request: NextRequest) {
         await Product.findByIdAndUpdate(productId, {
           availableCount: newAvailableCount,
           accountCount: totalAccountCount,
-          status: newAvailableCount > 0 || hasActiveExternalMapping ? 'available' : 'soldout',
+          status: newAvailableCount > 0 || Boolean(hasActiveExternalMapping) ? 'available' : 'soldout',
         });
+        await invalidateCache(`product_detail:${productId}`).catch(() => {});
 
         await logAction({
           action: 'purchase_internal',
@@ -335,12 +363,20 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const internalCount = potentialAccounts.length;
+
+    // Release productLock BEFORE slow external HTTP calls so concurrent buyers don't get 409 blocked for 15s!
+    if (productLockOwner) {
+      await releaseLock(productLockKey, productLockOwner);
+      productLockOwner = null;
+    }
+
     // ─── NGUỒN 2: Provider ngoài (Fallback chain theo priority) ──────────
     const mappings = await ProductProviderMapping.find({
       localProductId: productId,
       isActive: true,
     })
-      .populate('providerId')
+      .populate({ path: 'providerId', select: '+authValue' })
       .sort({ priority: 1 });
 
     for (const mapping of mappings) {
@@ -360,6 +396,9 @@ export async function POST(request: NextRequest) {
       }
 
       const log = await ExternalOrderLog.create({
+        userId: new mongoose.Types.ObjectId(userId),
+        localProductId: new mongoose.Types.ObjectId(productId),
+        heldAmount: totalPrice,
         providerId: provider._id,
         mappingId: mapping._id,
         externalProductId: mapping.externalProductId,
@@ -373,205 +412,249 @@ export async function POST(request: NextRequest) {
         durationMs: 0,
       });
 
+      // Narrow try/catch strictly around external HTTP call!
+      let result;
       try {
-        const result = await apiEngine.buyProduct(
+        result = await apiEngine.buyProduct(
           provider as unknown as IProviderConfig,
           mapping.externalProductId,
           numericQuantity,
           coupon
         );
+      } catch (unexpectedHttpErr: any) {
+        result = {
+          success: false,
+          accounts: [],
+          error: unexpectedHttpErr?.message || 'Unexpected external call error',
+          isTimeoutOrNetworkError: true,
+        };
+      }
 
-        const durationMs = Date.now() - startTime;
+      const durationMs = Date.now() - startTime;
 
-        // CRITICAL GUARD: If network timed out or connection reset after sending buy request,
-        // DO NOT auto-refund and DO NOT buy again on a 2nd provider (prevents draining Admin Reseller balance!)
-        if (!result.success && result.isTimeoutOrNetworkError) {
-          await ExternalOrderLog.findByIdAndUpdate(log._id, {
-            status: 'pending',
-            errorMessage: `[CẦN ĐỐI SOÁT] Timeout/Network error: ${result.error}`,
-            rawResponse: result.rawResponse,
-            durationMs,
-          });
+      // CASE A: Network timeout OR provider reported success=true with 0 parsed accounts
+      // -> Hold funds safely, create pending Order + pending Transaction for full visibility, DO NOT buy again on Provider #2!
+      const needsManualReconcile =
+        (!result.success && result.isTimeoutOrNetworkError) ||
+        (result.success && result.accounts.length === 0);
 
-          (async () => {
-            await sendTelegramAlert(
-              `<b>🚨 KHẨN CẤP: Đơn mua ngoài bị Timeout (Cần đối soát)</b>\n` +
-                `• <b>Nhà cung cấp:</b> ${provider.name}\n` +
-                `• <b>Mã SP ngoài:</b> <code>${mapping.externalProductId}</code>\n` +
-                `• <b>Số lượng:</b> ${numericQuantity}\n` +
-                `• <b>Khách hàng ID:</b> <code>${userId}</code>\n` +
-                `• <b>Số tiền đang tạm giữ:</b> ${totalPrice.toLocaleString('vi-VN')} VNĐ\n` +
-                `• <b>Log ID:</b> <code>${log._id}</code>\n` +
-                `<i>Hệ thống tạm giữ tiền và dừng mua tiếp để bảo vệ ví đại lý của Admin. Vui lòng kiểm tra trên web đối tác!</i>`
-            );
-          })();
+      if (needsManualReconcile) {
+        const holdReason = result.success
+          ? '[CẦN ĐỐI SOÁT] Nhà cung cấp báo thành công nhưng chưa trích xuất được tài khoản'
+          : `[CẦN ĐỐI SOÁT] Timeout/Network error: ${result.error}`;
 
-          return NextResponse.json(
-            {
-              success: false,
-              error:
-                'Nhà cung cấp phản hồi quá thời gian chờ. Hệ thống đang đối soát đơn hàng của bạn, vui lòng liên hệ hỗ trợ hoặc chờ ít phút.',
-            },
-            { status: 504 }
-          );
-        }
-
-        if (!result.success || result.accounts.length === 0) {
-          await User.findByIdAndUpdate(userId, { $inc: { balance: totalPrice } });
-
-          await ExternalOrderLog.findByIdAndUpdate(log._id, {
-            status: 'failed',
-            errorMessage: result.error || 'API returned no accounts',
-            rawResponse: result.rawResponse,
-            durationMs,
-          });
-          await ProductProviderMapping.findByIdAndUpdate(mapping._id, {
-            $inc: { totalFailed: 1 },
-            lastError: result.error || 'API returned no accounts',
-          });
-          await Provider.findByIdAndUpdate(provider._id, { $inc: { totalOrdersPlaced: 1 } });
-
-          (async () => {
-            const telegramMessage =
-              `<b>⚠️ Cảnh báo: Mua hàng ngoài thất bại</b>\n` +
-              `• <b>Nhà cung cấp:</b> ${provider.name}\n` +
-              `• <b>Mã sản phẩm ngoài:</b> <code>${mapping.externalProductId}</code>\n` +
-              `• <b>Số lượng mua:</b> ${numericQuantity}\n` +
-              `• <b>User ID:</b> <code>${userId}</code>\n` +
-              `• <b>Chi tiết lỗi:</b> <code>${result.error || 'No accounts returned'}</code>\n` +
-              `<i>Hệ thống đã tự động hoàn trả số dư (${totalPrice.toLocaleString('vi-VN')} VNĐ) vào ví khách hàng.</i>`;
-            await sendTelegramAlert(telegramMessage);
-          })();
-
-          continue;
-        }
-
-        // Handle Partial Fulfillment (if provider returned fewer accounts than requested)
-        const deliveredRawAccounts = result.accounts.slice(0, numericQuantity);
-        const deliveredCount = deliveredRawAccounts.length;
-        const actualPrice = product.price * deliveredCount;
-        const refundDiff = totalPrice - actualPrice;
-
-        const finalUser = await User.findByIdAndUpdate(
-          userId,
-          {
-            $inc: {
-              ...(refundDiff > 0 ? { balance: refundDiff } : {}),
-              totalPurchased: deliveredCount,
-              totalSpent: actualPrice,
-            },
-          },
-          { new: true }
-        );
-
-        const balanceAfter = finalUser ? finalUser.balance : reservedUser.balance + refundDiff;
-        const balanceBefore = balanceAfter + actualPrice;
-
-        checkAndAlertLowBalance(provider._id.toString());
-
-        const decryptedAccounts = deliveredRawAccounts.map((acc) => ({
-          username: acc.username,
-          password: acc.password,
-          email: acc.email,
-          emailPassword: acc.emailPassword,
-          phone: acc.phone,
-          raw: acc._raw,
-        }));
-
-        const encryptedAccounts = deliveredRawAccounts.map((acc) => ({
-          username: acc.username,
-          password: encrypt(acc.password),
-          email: acc.email,
-          emailPassword: acc.emailPassword ? encrypt(acc.emailPassword) : undefined,
-          phone: acc.phone,
-          raw: acc._raw ? encrypt(acc._raw) : undefined,
-        }));
-
-        const order = await new Order({
+        const pendingOrder = await new Order({
           userId: new mongoose.Types.ObjectId(userId),
           productId: new mongoose.Types.ObjectId(productId),
           accountId: new mongoose.Types.ObjectId(),
-          quantity: deliveredCount,
-          totalPrice: actualPrice,
-          status: 'completed',
+          quantity: numericQuantity,
+          totalPrice,
+          status: 'pending',
           paymentMethod: 'wallet',
           paymentStatus: 'paid',
-          accounts: encryptedAccounts,
+          accounts: [],
           source: 'external',
           externalLogId: log._id,
-          notes: `Mua ${deliveredCount} tài khoản từ ${provider.name} (${mapping.externalProductId})`,
+          notes: `Đơn hàng đang chờ hệ thống đối soát từ nhà cung cấp (${provider.name})`,
         }).save();
 
         await Transaction.create({
           userId: new mongoose.Types.ObjectId(userId),
           type: 'purchase',
-          amount: actualPrice,
-          status: 'completed',
+          amount: totalPrice,
+          status: 'pending',
           method: 'wallet',
-          description: `Mua ${deliveredCount} tài khoản ${product.title}`,
-          relatedOrderId: order._id,
-          balanceBefore,
-          balanceAfter,
-        });
+          relatedOrderId: pendingOrder._id,
+          relatedModel: 'Order',
+          description: `Tạm giữ đối soát đơn #${pendingOrder._id.toString().slice(-8).toUpperCase()} (${numericQuantity}x ${product.title})`,
+          balanceBefore: reservedUser.balance + totalPrice,
+          balanceAfter: reservedUser.balance,
+        }).catch((e) => console.error('[Orders] Pending tx log error:', e));
 
         await ExternalOrderLog.findByIdAndUpdate(log._id, {
-          localOrderId: order._id,
-          status: 'success',
+          localOrderId: pendingOrder._id,
+          status: 'pending',
           externalOrderId: result.transId,
-          parsedAccounts: encryptedAccounts,
+          errorMessage: holdReason,
           rawResponse: result.rawResponse,
           durationMs,
         });
 
-        await ProductProviderMapping.findByIdAndUpdate(mapping._id, {
-          $inc: { totalPurchased: deliveredCount },
-          lastUsedAt: new Date(),
-        });
-        await Provider.findByIdAndUpdate(provider._id, {
-          $inc: { totalOrdersPlaced: 1, totalSuccessOrders: 1 },
-        });
-
-        await logAction({
-          action: 'purchase_external',
-          actor: userId,
-          actorRole: 'customer',
-          target: 'order',
-          targetId: order._id.toString(),
-          changes: [
-            { field: 'totalPrice', oldValue: 0, newValue: actualPrice },
-            { field: 'quantity', oldValue: 0, newValue: deliveredCount },
-            { field: 'provider', oldValue: '', newValue: provider.name },
-          ],
-          status: 'success',
-        });
+        (async () => {
+          await sendTelegramAlert(
+            `<b>🚨 KHẨN CẤP: Đơn mua ngoài cần đối soát thủ công</b>\n` +
+              `• <b>Nhà cung cấp:</b> ${escapeHtml(provider.name)}\n` +
+              `• <b>Mã SP ngoài:</b> <code>${escapeHtml(mapping.externalProductId)}</code>\n` +
+              `• <b>Số lượng:</b> ${numericQuantity}\n` +
+              `• <b>Đơn nội bộ:</b> <code>#${pendingOrder._id.toString().slice(-8).toUpperCase()}</code>\n` +
+              `• <b>Số tiền đang tạm giữ:</b> ${totalPrice.toLocaleString('vi-VN')} VNĐ\n` +
+              `• <b>Log ID:</b> <code>${log._id}</code>\n` +
+              `• <b>Chi tiết:</b> <code>${escapeHtml(holdReason)}</code>\n` +
+              `<i>Vui lòng vào Admin → API Ngoài → Lịch sử giao dịch để Hoàn tiền hoặc Xác nhận giao đơn!</i>`
+          );
+        })();
 
         return NextResponse.json(
           {
-            success: true,
-            message: `Mua thành công ${deliveredCount} tài khoản`,
-            data: {
-              orderId: order._id,
-              quantity: deliveredCount,
-              totalPrice: actualPrice,
-              accounts: decryptedAccounts,
-              source: 'external',
-            },
+            success: false,
+            error:
+              'Nhà cung cấp phản hồi chậm. Đơn hàng của bạn đã được ghi nhận ở trạng thái Đang đối soát trong Lịch sử mua hàng, quản trị viên sẽ xử lý hoặc hoàn tiền ngay.',
+            orderId: pendingOrder._id,
           },
-          { status: 201 }
+          { status: 504 }
         );
-      } catch (err: any) {
+      }
+
+      // CASE B: Explicit provider failure (e.g. out of stock on provider #1, no charge occurred) -> safe to refund & try Provider #2
+      if (!result.success) {
         await User.findByIdAndUpdate(userId, { $inc: { balance: totalPrice } });
 
         await ExternalOrderLog.findByIdAndUpdate(log._id, {
           status: 'failed',
-          errorMessage: err.message,
-          durationMs: Date.now() - startTime,
+          heldAmount: 0,
+          errorMessage: result.error || 'Provider rejected order',
+          rawResponse: result.rawResponse,
+          durationMs,
         });
+        await ProductProviderMapping.findByIdAndUpdate(mapping._id, {
+          $inc: { totalFailed: 1 },
+          lastError: result.error || 'Provider rejected order',
+        });
+        await Provider.findByIdAndUpdate(provider._id, { $inc: { totalOrdersPlaced: 1 } });
+
+        (async () => {
+          const telegramMessage =
+            `<b>⚠️ Cảnh báo: Mua hàng ngoài thất bại</b>\n` +
+            `• <b>Nhà cung cấp:</b> ${escapeHtml(provider.name)}\n` +
+            `• <b>Mã sản phẩm ngoài:</b> <code>${escapeHtml(mapping.externalProductId)}</code>\n` +
+            `• <b>Số lượng mua:</b> ${numericQuantity}\n` +
+            `• <b>Chi tiết lỗi:</b> <code>${escapeHtml(result.error || 'Rejected')}</code>\n` +
+            `<i>Hệ thống đã tự động hoàn trả số dư (${totalPrice.toLocaleString('vi-VN')} VNĐ) vào ví khách hàng.</i>`;
+          await sendTelegramAlert(telegramMessage);
+        })();
+
         continue;
       }
+
+      // CASE C: Provider succeeded & returned accounts!
+      // Persist paid credentials into ExternalOrderLog FIRST so they can NEVER be lost even if a later step errors!
+      const deliveredRawAccounts = result.accounts.slice(0, numericQuantity);
+      const deliveredCount = deliveredRawAccounts.length;
+      const actualPrice = product.price * deliveredCount;
+      const refundDiff = totalPrice - actualPrice;
+
+      const decryptedAccounts = deliveredRawAccounts.map((acc) => ({
+        username: acc.username,
+        password: acc.password,
+        email: acc.email,
+        emailPassword: acc.emailPassword,
+        phone: acc.phone,
+        raw: acc._raw,
+      }));
+
+      const encryptedAccounts = deliveredRawAccounts.map((acc) => ({
+        username: acc.username,
+        password: encrypt(acc.password),
+        email: acc.email,
+        emailPassword: acc.emailPassword ? encrypt(acc.emailPassword) : undefined,
+        phone: acc.phone,
+        raw: acc._raw ? encrypt(acc._raw) : undefined,
+      }));
+
+      await ExternalOrderLog.findByIdAndUpdate(log._id, {
+        status: 'success',
+        heldAmount: 0,
+        externalOrderId: result.transId,
+        parsedAccounts: encryptedAccounts,
+        rawResponse: result.rawResponse,
+        durationMs,
+      });
+
+      const finalUser = await User.findByIdAndUpdate(
+        userId,
+        {
+          $inc: {
+            ...(refundDiff > 0 ? { balance: refundDiff } : {}),
+            totalPurchased: deliveredCount,
+            totalSpent: actualPrice,
+          },
+        },
+        { new: true }
+      );
+
+      const balanceAfter = finalUser ? finalUser.balance : reservedUser.balance + refundDiff;
+      const balanceBefore = balanceAfter + actualPrice;
+
+      checkAndAlertLowBalance(provider._id.toString());
+
+      const order = await new Order({
+        userId: new mongoose.Types.ObjectId(userId),
+        productId: new mongoose.Types.ObjectId(productId),
+        accountId: new mongoose.Types.ObjectId(),
+        quantity: deliveredCount,
+        totalPrice: actualPrice,
+        status: 'completed',
+        paymentMethod: 'wallet',
+        paymentStatus: 'paid',
+        accounts: encryptedAccounts,
+        source: 'external',
+        externalLogId: log._id,
+        notes: `Mua ${deliveredCount} tài khoản từ ${provider.name} (${mapping.externalProductId})`,
+      }).save();
+
+      await ExternalOrderLog.findByIdAndUpdate(log._id, { localOrderId: order._id });
+
+      await Transaction.create({
+        userId: new mongoose.Types.ObjectId(userId),
+        type: 'purchase',
+        amount: actualPrice,
+        status: 'completed',
+        method: 'wallet',
+        description: `Mua ${deliveredCount} tài khoản ${product.title}`,
+        relatedOrderId: order._id,
+        relatedModel: 'Order',
+        balanceBefore,
+        balanceAfter,
+      }).catch((txErr) => console.error('[Orders] External tx log error:', txErr));
+
+      await ProductProviderMapping.findByIdAndUpdate(mapping._id, {
+        $inc: { totalPurchased: deliveredCount },
+        lastUsedAt: new Date(),
+      });
+      await Provider.findByIdAndUpdate(provider._id, {
+        $inc: { totalOrdersPlaced: 1, totalSuccessOrders: 1 },
+      });
+
+      await logAction({
+        action: 'purchase_external',
+        actor: userId,
+        actorRole: 'customer',
+        target: 'order',
+        targetId: order._id.toString(),
+        changes: [
+          { field: 'totalPrice', oldValue: 0, newValue: actualPrice },
+          { field: 'quantity', oldValue: 0, newValue: deliveredCount },
+          { field: 'provider', oldValue: '', newValue: provider.name },
+        ],
+        status: 'success',
+      });
+
+      return NextResponse.json(
+        {
+          success: true,
+          message: `Mua thành công ${deliveredCount} tài khoản`,
+          data: {
+            orderId: order._id,
+            quantity: deliveredCount,
+            totalPrice: actualPrice,
+            accounts: decryptedAccounts,
+            source: 'external',
+          },
+        },
+        { status: 201 }
+      );
     }
 
-    const internalCount = potentialAccounts.length;
     const hasExternalMappings = mappings.length > 0;
 
     let errorMsg = 'Sản phẩm đã hết hàng.';
@@ -584,7 +667,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: false, error: errorMsg }, { status: 400 });
   } catch (error) {
     console.error('Create order error:', error);
-    return NextResponse.json({ success: false, error: 'Failed to create order' }, { status: 500 });
+    return NextResponse.json({ success: false, error: 'Có lỗi xảy ra khi xử lý đơn hàng, vui lòng thử lại' }, { status: 500 });
   } finally {
     if (productLockOwner) {
       await releaseLock(productLockKey, productLockOwner);

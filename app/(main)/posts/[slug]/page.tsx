@@ -5,6 +5,7 @@ import { ChevronLeftIcon, CalendarIcon, UserIcon, TagIcon } from "@heroicons/rea
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { sanitizeRichHtml, isSafeImageUrl } from "@/lib/utils/html";
 
 interface Post {
   _id: string;
@@ -81,6 +82,8 @@ export default function PostDetailPage() {
 
   // Helper to check if content contains HTML
   const isHtml = /<[a-z][\s\S]*>/i.test(post.content);
+  const safeHtmlContent = isHtml ? sanitizeRichHtml(post.content) : "";
+  const safeCoverImage = post.image && isSafeImageUrl(post.image) ? post.image : undefined;
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-slate-900 dark:to-slate-800 py-12 px-4 sm:px-6 lg:px-8">
@@ -98,10 +101,10 @@ export default function PostDetailPage() {
 
         <article className="bg-white dark:bg-slate-800 rounded-2xl shadow-xl overflow-hidden border border-gray-100 dark:border-slate-700/50">
           {/* Ảnh bìa */}
-          {post.image && (
+          {safeCoverImage && (
             <div className="relative w-full h-[250px] sm:h-[380px] overflow-hidden">
               <img
-                src={post.image}
+                src={safeCoverImage}
                 alt={post.title}
                 className="w-full h-full object-cover transform hover:scale-105 transition-transform duration-700"
               />
@@ -135,7 +138,7 @@ export default function PostDetailPage() {
             <div className="prose dark:prose-invert max-w-none text-gray-700 dark:text-gray-200 leading-relaxed space-y-6 [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:text-gray-900 dark:[&_h2]:text-white [&_h2]:mt-6 [&_h2]:mb-3 [&_h3]:text-xl [&_h3]:font-semibold [&_h3]:mt-5 [&_h3]:mb-2 [&_p]:mb-4 [&_ul]:list-disc [&_ul]:pl-6 [&_ul]:space-y-1.5 [&_ol]:list-decimal [&_ol]:pl-6">
               {isHtml ? (
                 <div 
-                  dangerouslySetInnerHTML={{ __html: post.content }} 
+                  dangerouslySetInnerHTML={{ __html: safeHtmlContent }} 
                   className="space-y-4"
                 />
               ) : (

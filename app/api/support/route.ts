@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import SupportTicket from '@/lib/models/SupportTicket';
-// import User from '@/lib/models/User';
 import mongoose from 'mongoose';
+import { supportLimiter } from '@/lib/rate-limiter';
+import { sanitizePlainText } from '@/lib/utils/html';
+
+const VALID_CATEGORIES = new Set(['general', 'payment', 'technical', 'account', 'other']);
+const VALID_PRIORITIES = new Set(['low', 'medium', 'high', 'urgent']);
 
 /**
  * GET /api/support - Lấy danh sách support tickets của user
@@ -98,49 +102,69 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
   try {
-    await connectDB();
+    const conn = await connectDB();
+    if (!conn) {
+      return NextResponse.json({ success: false, error: 'Database not available' }, { status: 503 });
+    }
 
-    // Get user from middleware headers
     const userId = request.headers.get('x-user-id');
-    if (!userId) {
+    if (!userId || !mongoose.Types.ObjectId.isValid(userId)) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized' },
         { status: 401 }
       );
     }
 
+    const allowed = await supportLimiter.isAllowed(`support-create:${userId}`);
+    if (!allowed) {
+      return NextResponse.json(
+        { success: false, error: 'Bạn đã gửi quá nhiều phiếu hỗ trợ trong thời gian ngắn. Vui lòng thử lại sau 15 phút.' },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json();
-    const { subject, category, priority, message } = body;
+    const rawSubject = typeof body?.subject === 'string' ? body.subject : '';
+    const cleanSubject = sanitizePlainText(rawSubject, 200);
+    const rawMessage = typeof body?.message === 'string' ? body.message.trim() : '';
+    const category =
+      typeof body?.category === 'string' && VALID_CATEGORIES.has(body.category)
+        ? body.category
+        : 'general';
+    const priority =
+      typeof body?.priority === 'string' && VALID_PRIORITIES.has(body.priority)
+        ? body.priority
+        : 'medium';
 
-    // Validate required fields
-    if (!subject || !message) {
+    if (!cleanSubject || !rawMessage) {
       return NextResponse.json(
-        { success: false, error: 'Subject and message are required' },
+        { success: false, error: 'Vui lòng nhập đầy đủ tiêu đề và nội dung tin nhắn' },
         { status: 400 }
       );
     }
 
-    if (subject.length > 200) {
+    if (rawMessage.length > 4000) {
       return NextResponse.json(
-        { success: false, error: 'Subject must be less than 200 characters' },
+        { success: false, error: 'Nội dung tin nhắn không được vượt quá 4.000 ký tự' },
         { status: 400 }
       );
     }
 
-    // Create ticket
     const ticket = new SupportTicket({
       userId: new mongoose.Types.ObjectId(userId),
-      subject: subject.trim(),
-      category: category || 'general',
-      priority: priority || 'medium',
+      subject: cleanSubject,
+      category,
+      priority,
       status: 'open',
-      messages: [{
-        senderId: new mongoose.Types.ObjectId(userId),
-        senderType: 'user',
-        message: message.trim(),
-        createdAt: new Date(),
-        isRead: false,
-      }],
+      messages: [
+        {
+          senderId: new mongoose.Types.ObjectId(userId),
+          senderType: 'user',
+          message: rawMessage,
+          createdAt: new Date(),
+          isRead: false,
+        },
+      ],
     });
 
     const saved = await ticket.save();

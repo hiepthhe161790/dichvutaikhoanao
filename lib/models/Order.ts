@@ -96,10 +96,7 @@ const OrderSchema: Schema = new Schema(
       email: String,
       emailPassword: String,
       phone: String,
-      additionalInfo: {
-        extra1: String,
-        extra2: String
-      },
+      additionalInfo: { type: Schema.Types.Mixed },
       raw: String
     }],
     notes: { type: String },

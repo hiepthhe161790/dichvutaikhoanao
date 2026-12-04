@@ -2,8 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Product from '@/lib/models/Product';
+import Account from '@/lib/models/Account';
+import ProductProviderMapping from '@/lib/models/ProductProviderMapping';
 import { getTokenFromCookies } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
+import { invalidateCacheByPrefix } from '@/lib/cache-helper';
+import { logAdminAction } from '@/lib/admin-logger';
 
 const VALID_PLATFORMS = new Set(['tiktok', 'shopee', 'lazada', 'gmail', 'hotmail']);
 const VALID_STATUSES = new Set(['available', 'soldout']);
@@ -140,6 +144,15 @@ export async function PUT(
     if (!product) {
       return NextResponse.json({ success: false, error: 'Product not found' }, { status: 404 });
     }
+
+    await invalidateCacheByPrefix('products:');
+    await logAdminAction(request, {
+      action: 'update',
+      resource: 'product',
+      resourceId: id,
+      description: `Đã cập nhật sản phẩm [${product.title}].`,
+    });
+
     return NextResponse.json({
       success: true,
       message: 'Product updated successfully',
@@ -170,10 +183,31 @@ export async function DELETE(
       return NextResponse.json({ success: false, error: 'Database not available' }, { status: 503 });
     }
 
+    const availableStockCount = await Account.countDocuments({ productId: id, status: 'available' });
+    if (availableStockCount > 0) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `Sản phẩm còn ${availableStockCount} tài khoản chưa bán trong kho. Vui lòng xóa kho hoặc chuyển sang hết hàng trước khi xóa sản phẩm.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    await ProductProviderMapping.deleteMany({ localProductId: id });
     const product = await Product.findByIdAndDelete(id);
     if (!product) {
       return NextResponse.json({ success: false, error: 'Product not found' }, { status: 404 });
     }
+
+    await invalidateCacheByPrefix('products:');
+    await logAdminAction(request, {
+      action: 'delete',
+      resource: 'product',
+      resourceId: id,
+      description: `Đã xóa sản phẩm [${product.title}].`,
+    });
+
     return NextResponse.json({ success: true, message: 'Product deleted successfully' });
   } catch (error) {
     console.error('Admin DELETE product error:', error);

@@ -113,7 +113,7 @@ const ProviderSchema: Schema = new Schema(
       default: 'query_param',
     },
     authParamName: { type: String, required: true, default: 'api_key' },
-    authValue:     { type: String, required: true },
+    authValue:     { type: String, required: true, select: false },
 
     endpoints:   { type: EndpointsSchema, default: {} },
     buyConfig:   { type: BuyConfigSchema, default: {} },

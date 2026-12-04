@@ -2,7 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import User from '@/lib/models/User';
 import Order from '@/lib/models/Order';
+import ServiceOrder from '@/lib/models/ServiceOrder';
 import { verifyToken, getTokenFromCookies } from '@/lib/jwt';
+import { sanitizePlainText } from '@/lib/utils/html';
+import { invalidateUserAuthCache } from '@/lib/middleware/auth';
 
 // GET /api/admin/profile - Lấy thông tin profile admin
 export async function GET(request: NextRequest) {
@@ -56,62 +59,73 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Thống kê tổng quan cho admin
+    const todayStart = new Date();
+    todayStart.setHours(0, 0, 0, 0);
+
+    // Thống kê tổng quan thực tế cho admin (không dùng mock, sửa đúng trường $totalPrice)
     const [
       totalUsers,
-      totalOrders,
-      pendingOrders,
-      todayRevenue,
-      totalRevenue
+      activeUsers,
+      totalAccountOrders,
+      totalServiceOrders,
+      pendingAccountOrders,
+      pendingServiceOrders,
+      todayOrderRev,
+      todayServiceRev,
+      totalOrderRev,
+      totalServiceRev,
     ] = await Promise.all([
       User.countDocuments({ role: { $ne: 'admin' } }),
+      User.countDocuments({ role: { $ne: 'admin' }, status: 'active' }),
       Order.countDocuments(),
+      ServiceOrder.countDocuments(),
       Order.countDocuments({ status: 'pending' }),
+      ServiceOrder.countDocuments({ status: { $in: ['pending', 'processing'] } }),
       Order.aggregate([
+        { $match: { createdAt: { $gte: todayStart }, status: 'completed' } },
+        { $group: { _id: null, total: { $sum: '$totalPrice' } } },
+      ]),
+      ServiceOrder.aggregate([
         {
           $match: {
-            createdAt: {
-              $gte: new Date(new Date().setHours(0, 0, 0, 0))
-            },
-            status: { $in: ['completed', 'paid'] }
-          }
+            createdAt: { $gte: todayStart },
+            paymentStatus: 'paid',
+            status: { $in: ['pending', 'processing', 'completed'] },
+          },
         },
-        {
-          $group: {
-            _id: null,
-            total: { $sum: '$totalAmount' }
-          }
-        }
+        { $group: { _id: null, total: { $sum: '$totalPrice' } } },
       ]),
       Order.aggregate([
+        { $match: { status: 'completed' } },
+        { $group: { _id: null, total: { $sum: '$totalPrice' } } },
+      ]),
+      ServiceOrder.aggregate([
         {
           $match: {
-            status: { $in: ['completed', 'paid'] }
-          }
+            paymentStatus: 'paid',
+            status: { $in: ['pending', 'processing', 'completed'] },
+          },
         },
-        {
-          $group: {
-            _id: null,
-            total: { $sum: '$totalAmount' }
-          }
-        }
-      ])
+        { $group: { _id: null, total: { $sum: '$totalPrice' } } },
+      ]),
     ]);
 
-    const todayRevenueAmount = todayRevenue[0]?.total || 0;
-    const totalRevenueAmount = totalRevenue[0]?.total || 0;
+    const totalOrders = totalAccountOrders + totalServiceOrders;
+    const pendingOrders = pendingAccountOrders + pendingServiceOrders;
+    const todayRevenueAmount = (todayOrderRev[0]?.total || 0) + (todayServiceRev[0]?.total || 0);
+    const totalRevenueAmount = (totalOrderRev[0]?.total || 0) + (totalServiceRev[0]?.total || 0);
 
     return NextResponse.json({
       success: true,
       data: {
         _id: user._id,
-        username: user.username,
+        username: user.email.split('@')[0],
         email: user.email,
         phone: user.phone,
         fullName: user.fullName,
         role: user.role,
         status: user.status,
-        permissions: user.permissions || ['users.manage', 'orders.manage', 'products.manage', 'settings.manage'],
+        permissions: ['users.manage', 'orders.manage', 'products.manage', 'settings.manage'],
         createdAt: user.createdAt,
         lastLogin: user.lastLogin,
         stats: {
@@ -120,8 +134,8 @@ export async function GET(request: NextRequest) {
           totalRevenue: totalRevenueAmount,
           pendingOrders,
           todayRevenue: todayRevenueAmount,
-          activeUsers: Math.floor(totalUsers * 0.7), // Mock active users (70% of total)
-        }
+          activeUsers,
+        },
       },
     });
   } catch (error) {
@@ -170,35 +184,33 @@ export async function PUT(request: NextRequest) {
     }
 
     const body = await request.json();
-    const { fullName, phone, email } = body;
+    const cleanFullName = sanitizePlainText(body?.fullName, 80);
+    const cleanPhone = typeof body?.phone === 'string' ? body.phone.replace(/[\s.-]/g, '').trim() : '';
+    const cleanEmail = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
 
-    // Validation
-    if (!fullName || !phone || !email) {
+    if (!cleanFullName || !cleanPhone || !cleanEmail) {
       return NextResponse.json(
         { success: false, error: 'Missing required fields' },
         { status: 400 }
       );
     }
 
-    // Validate email format
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
+    if (cleanEmail.length > 254 || !emailRegex.test(cleanEmail)) {
       return NextResponse.json(
         { success: false, error: 'Invalid email format' },
         { status: 400 }
       );
     }
 
-    // Validate phone format (Vietnam phone number)
-    const phoneRegex = /^(\+84|84|0)[3|5|7|8|9][0-9]{8}$/;
-    if (!phoneRegex.test(phone)) {
+    const phoneRegex = /^(\+84|84|0)(3|5|7|8|9|1[2689])[0-9]{8}$/;
+    if (!phoneRegex.test(cleanPhone)) {
       return NextResponse.json(
         { success: false, error: 'Invalid phone number format' },
         { status: 400 }
       );
     }
 
-    // Lấy user từ database và kiểm tra role admin
     const user = await User.findById(payload.userId);
     if (!user) {
       return NextResponse.json(
@@ -214,24 +226,36 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    // Cập nhật thông tin
-    user.fullName = fullName;
-    user.phone = phone;
-    user.email = email;
+    const duplicate = await User.findOne({
+      _id: { $ne: user._id },
+      $or: [{ email: cleanEmail }, { phone: cleanPhone }],
+    }).lean();
+    if (duplicate) {
+      return NextResponse.json(
+        { success: false, error: 'Email hoặc số điện thoại đã tồn tại trên tài khoản khác' },
+        { status: 409 }
+      );
+    }
+
+    user.fullName = cleanFullName;
+    user.phone = cleanPhone;
+    user.email = cleanEmail;
     await user.save();
+
+    await invalidateUserAuthCache(user._id.toString());
 
     return NextResponse.json({
       success: true,
       message: 'Admin profile updated successfully',
       data: {
         _id: user._id,
-        username: user.username,
+        username: user.email.split('@')[0],
         email: user.email,
         phone: user.phone,
         fullName: user.fullName,
         role: user.role,
         status: user.status,
-        permissions: user.permissions || ['users.manage', 'orders.manage', 'products.manage', 'settings.manage'],
+        permissions: ['users.manage', 'orders.manage', 'products.manage', 'settings.manage'],
         createdAt: user.createdAt,
         lastLogin: user.lastLogin,
       },

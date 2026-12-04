@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
       success: true,
       data: {
         balance: user.balance,
-        discount: 5, // TODO: implement discount logic
+        bonusPercentage: user.bonusPercentage || 0,
         currency: 'VND',
       },
     });

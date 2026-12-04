@@ -26,13 +26,16 @@ Sự kết hợp này giúp:
    - > [!IMPORTANT]
      > Bắt buộc phải chọn tối thiểu gói **Starter ($7/tháng)**. Tuyệt đối **không dùng gói Free** vì server sẽ bị "ngủ" sau 15 phút không hoạt động, khiến khách vào sau phải chờ 1 phút khởi động và làm mất webhook nạp tiền của PayOS.
 7. **Cấu hình Biến môi trường (Environment Variables):**
-   - Click vào nút **Advanced** -> chọn **Add Environment Variable** để thêm đầy đủ các biến cấu hình từ file `.env` của bạn:
-     * `MONGODB_URI`: Đường dẫn kết nối MongoDB Atlas.
-     * `JWT_SECRET`: Khóa bí mật mã hóa JWT (đổi chuỗi ký tự ngẫu nhiên thật dài).
+   - Click vào nút **Advanced** -> chọn **Add Environment Variable** để thêm đầy đủ các biến cấu hình từ file `.env` (tham khảo mẫu chuẩn tại `.env.example`):
+     * `MONGODB_URI`: Đường dẫn kết nối MongoDB Atlas (lưu ý bật Network Access cho IP của Render hoặc `0.0.0.0/0` kèm mật khẩu mạnh).
+     * `JWT_SECRET`: Khóa bí mật ký phiên đăng nhập JWT (chuỗi ngẫu nhiên >= 64 ký tự).
+     * `ENCRYPTION_KEY`: **(BẮT BUỘC CỐ ĐỊNH)** Khóa mã hóa AES-256-GCM 64 ký tự hex (tạo bằng `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`). Dùng để mã hóa mật khẩu kho tài khoản, mã PIN thẻ cào và API Key kho ngoài — **lưu backup khóa này an toàn, tuyệt đối không thay đổi sau khi đã nạp kho**.
+     * `CRON_SECRET`: Chuỗi bí mật xác thực cho các API chạy nền đối soát PayOS và dọn log định kỳ.
      * `NEXT_PUBLIC_APP_URL`: Tên miền chính thức của bạn (ví dụ: `https://tainguyen247.io.vn`).
-     * `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN`: Kích hoạt Redis dùng cho Rate Limiting.
-     * `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY`: Cổng thanh toán PayOS.
-     * `RESEND_API_KEY`, `EMAIL_VERIFIED_SENDER`, `EMAIL_NAME`: Gửi email thông báo nạp tiền.
+     * `UPSTASH_REDIS_REST_URL` & `UPSTASH_REDIS_REST_TOKEN`: Kích hoạt Upstash Redis dùng cho Rate Limiting, Distributed Lock chống trùng đơn và Cache tốc độ cao.
+     * `PAYOS_CLIENT_ID`, `PAYOS_API_KEY`, `PAYOS_CHECKSUM_KEY`: Thông tin tích hợp cổng thanh toán tự động PayOS.
+     * `RESEND_API_KEY`, `EMAIL_VERIFIED_SENDER`, `EMAIL_NAME`, `ADMIN_ALERT_EMAIL`: Gửi email OTP quên mật khẩu và thông báo giao dịch.
+     * `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`: Nhận cảnh báo tức thì qua Telegram khi có đơn nạp thủ công, thẻ cào chờ duyệt, cảnh báo số dư kho ngoài thấp hoặc đơn kho ngoài bị timeout cần đối soát.
 8. Click **Create Web Service**. Đợi vài phút để Render tự động tải code, biên dịch và chạy server. Sau khi hoàn tất, Render sẽ cấp cho bạn một đường dẫn dạng: `https://shop-tai-nguyen-247.onrender.com`.
 
 ---
@@ -110,5 +113,8 @@ Next.js sinh ra rất nhiều tài nguyên tĩnh trong thư mục `_next/static/
 ## 6. Hướng dẫn vận hành & Khắc phục sự cố
 
 *   **Xóa Cache khi cập nhật giao diện (Purge Cache):** Mỗi khi bạn cập nhật code và deploy bản mới lên Render, giao diện cũ có thể vẫn bị lưu ở Cloudflare khiến khách hàng chưa thấy thay đổi. Hãy truy cập Cloudflare -> Chọn **Caching** -> **Configuration** -> Click chọn **Purge Everything** để làm mới cache toàn hệ thống.
-*   **Bảo mật Webhook:** Địa chỉ nhận Webhook PayOS của bạn giờ đây sẽ là `https://tainguyen247.io.vn/api/webhooks`. Chữ ký bảo mật và đối chiếu số tiền đã được viết sẵn trong mã nguồn nên không lo bị giả mạo.
-*   **Theo dõi Uptime:** Bạn có thể dùng các dịch vụ miễn phí như *UptimeRobot* gọi định kỳ vào API kiểm tra sức khỏe hệ thống: `https://tainguyen247.io.vn/api/health` để giám sát xem web có hoạt động ổn định hay không.
+*   **Bảo mật Webhook & Cron Đối Soát Tự Động PayOS:**
+    * Địa chỉ nhận Webhook PayOS chính thức: `https://tainguyen247.io.vn/api/webhooks` (kiểm tra chữ ký HMAC-SHA256 và khớp chính xác số tiền).
+    * Thiết lập thêm 1 lịch gọi tự động mỗi **3–5 phút** (qua Render Cron Job hoặc dịch vụ miễn phí `cron-job.org`) gọi `GET https://tainguyen247.io.vn/api/cron/payos-reconcile` kèm Header `Authorization: Bearer <CRON_SECRET>` để tự động cộng tiền bù cho các hóa đơn bị rớt mạng Webhook và đánh dấu hết hạn các hóa đơn quá 30 phút.
+    * Thiết lập lịch dọn dẹp dữ liệu tạm mỗi ngày 1 lần: `POST https://tainguyen247.io.vn/api/webhooks/cleanup` kèm Header `Authorization: Bearer <CRON_SECRET>`.
+*   **Theo dõi Uptime:** Bạn có thể dùng các dịch vụ miễn phí như *UptimeRobot* gọi định kỳ vào API kiểm tra sức khỏe hệ thống: `https://tainguyen247.io.vn/api/health` (trả HTTP `200` khi MongoDB hoạt động tốt và `503` khi mất kết nối DB).

@@ -3,8 +3,12 @@ import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import User from '@/lib/models/User';
 import Transaction from '@/lib/models/Transaction';
-import { getTokenFromCookies, hashPassword, isValidEmail, sanitizeUser } from '@/lib/auth';
+import { getTokenFromCookies, hashPassword, isValidEmail, isValidPhone, sanitizeUser } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
+import { invalidateUserAuthCache } from '@/lib/middleware/auth';
+import { sanitizePlainText } from '@/lib/utils/html';
+import { logAction } from '@/lib/utils/logger';
+import { getClientIP } from '@/lib/rate-limiter';
 
 const VALID_ROLES = new Set(['customer', 'admin', 'seller', 'staff']);
 const VALID_STATUSES = new Set(['active', 'blocked', 'pending']);
@@ -17,6 +21,28 @@ function normalizeRole(role: unknown): 'customer' | 'admin' | 'seller' | 'staff'
 }
 
 function getAuthenticatedAdmin(request: NextRequest) {
+  const headerUserId = request.headers.get('x-user-id');
+  const headerRole = request.headers.get('x-user-role');
+  const headerEmail = request.headers.get('x-user-email');
+
+  if (headerUserId && headerRole) {
+    if (headerRole !== 'admin') {
+      return {
+        error: NextResponse.json(
+          { success: false, error: 'Forbidden - Admin access required' },
+          { status: 403 }
+        ),
+      };
+    }
+    return {
+      admin: {
+        userId: headerUserId,
+        role: headerRole,
+        email: headerEmail || 'admin',
+      },
+    };
+  }
+
   const token = getTokenFromCookies(request);
   if (!token) {
     return {
@@ -43,7 +69,7 @@ function getAuthenticatedAdmin(request: NextRequest) {
   return { admin: decoded };
 }
 
-// PUT /api/admin/user/[id] - Cập nhật thông tin người dùng (whitelist + atomic balance adjustment)
+// PUT /api/admin/user/[id] - Cập nhật thông tin người dùng (whitelist + atomic balance adjustment + thu hồi JWT khi đổi quyền/khóa/mật khẩu)
 export async function PUT(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const auth = getAuthenticatedAdmin(request);
@@ -58,17 +84,19 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
     const body = await request.json();
 
     const updateSet: Record<string, unknown> = {};
+    let shouldRevokeSessions = false;
 
     if (body.fullName !== undefined) {
-      if (typeof body.fullName !== 'string' || !body.fullName.trim()) {
+      const cleanName = sanitizePlainText(body.fullName, 80);
+      if (!cleanName) {
         return NextResponse.json({ success: false, error: 'Invalid fullName' }, { status: 400 });
       }
-      updateSet.fullName = body.fullName.trim();
+      updateSet.fullName = cleanName;
     }
 
     if (body.email !== undefined) {
       const normalizedEmail = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-      if (!normalizedEmail || !isValidEmail(normalizedEmail)) {
+      if (!normalizedEmail || normalizedEmail.length > 254 || !isValidEmail(normalizedEmail)) {
         return NextResponse.json({ success: false, error: 'Invalid email' }, { status: 400 });
       }
       const existingEmail = await User.findOne({ email: normalizedEmail, _id: { $ne: id } }).lean();
@@ -79,10 +107,10 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
     }
 
     if (body.phone !== undefined) {
-      if (typeof body.phone !== 'string' || !body.phone.trim()) {
-        return NextResponse.json({ success: false, error: 'Invalid phone' }, { status: 400 });
+      const normalizedPhone = typeof body.phone === 'string' ? body.phone.replace(/[\s.-]/g, '').trim() : '';
+      if (!normalizedPhone || !isValidPhone(normalizedPhone)) {
+        return NextResponse.json({ success: false, error: 'Số điện thoại không hợp lệ' }, { status: 400 });
       }
-      const normalizedPhone = body.phone.trim();
       const existingPhone = await User.findOne({ phone: normalizedPhone, _id: { $ne: id } }).lean();
       if (existingPhone) {
         return NextResponse.json({ success: false, error: 'Phone already exists' }, { status: 409 });
@@ -109,6 +137,7 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
         );
       }
       updateSet.role = normalizedRole;
+      shouldRevokeSessions = true;
     }
 
     if (body.status !== undefined) {
@@ -122,6 +151,9 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
         );
       }
       updateSet.status = body.status;
+      if (body.status !== 'active') {
+        shouldRevokeSessions = true;
+      }
     }
 
     if (body.bonusPercentage !== undefined) {
@@ -143,13 +175,14 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
     }
 
     if (body.password !== undefined && body.password !== '') {
-      if (typeof body.password !== 'string' || body.password.length < 6) {
+      if (typeof body.password !== 'string' || body.password.length < 8 || body.password.length > 128) {
         return NextResponse.json(
-          { success: false, error: 'Password must be at least 6 characters' },
+          { success: false, error: 'Mật khẩu phải từ 8 đến 128 ký tự' },
           { status: 400 }
         );
       }
       updateSet.password = await hashPassword(body.password);
+      shouldRevokeSessions = true;
     }
 
     // Atomic balance delta adjustment (chống race condition & trừ âm ví)
@@ -172,48 +205,87 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
       );
     }
 
+    const existingUser = await User.findById(id).select('role status email balance').lean<{
+      role?: string;
+      status?: string;
+      email?: string;
+      balance?: number;
+    }>();
+    if (!existingUser) {
+      return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 });
+    }
+
+    // Nếu thực chất role không đổi và không đổi pass/khóa, không văng chính Admin khi mở form lưu lại
+    if (
+      shouldRevokeSessions &&
+      id === auth.admin.userId &&
+      updateSet.password === undefined &&
+      (updateSet.role === undefined || updateSet.role === existingUser.role) &&
+      (updateSet.status === undefined || updateSet.status === 'active')
+    ) {
+      shouldRevokeSessions = false;
+    }
+
     const filter: Record<string, unknown> = { _id: id };
     if (balanceDelta < 0) {
       filter.balance = { $gte: Math.abs(balanceDelta) };
+    }
+
+    const incOps: Record<string, number> = {};
+    if (balanceDelta !== 0) {
+      incOps.balance = balanceDelta;
+    }
+    if (shouldRevokeSessions) {
+      incOps.tokenVersion = 1;
     }
 
     const updateOps: Record<string, unknown> = {};
     if (Object.keys(updateSet).length > 0) {
       updateOps.$set = updateSet;
     }
-    if (balanceDelta !== 0) {
-      updateOps.$inc = { balance: balanceDelta };
+    if (Object.keys(incOps).length > 0) {
+      updateOps.$inc = incOps;
     }
 
     const updatedUser = await User.findOneAndUpdate(filter, updateOps, { new: true });
     if (!updatedUser) {
-      const exists = await User.exists({ _id: id });
-      if (!exists) {
-        return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 });
-      }
       return NextResponse.json(
-        { success: false, error: 'Insufficient user balance for deduction' },
+        { success: false, error: 'Số dư người dùng không đủ để khấu trừ' },
         { status: 400 }
       );
     }
+
+    await invalidateUserAuthCache(id);
 
     if (balanceDelta !== 0) {
       const balanceAfter = updatedUser.balance;
       const balanceBefore = balanceAfter - balanceDelta;
       await Transaction.create({
         userId: updatedUser._id,
-        type: balanceDelta > 0 ? 'deposit' : 'withdraw',
+        type: 'admin_adjust',
         amount: Math.abs(balanceDelta),
         status: 'completed',
         method: 'manual',
         description:
           typeof body.balanceNote === 'string' && body.balanceNote.trim()
-            ? body.balanceNote.trim()
-            : `Admin (${auth.admin.email}) điều chỉnh số dư`,
+            ? sanitizePlainText(body.balanceNote, 240)
+            : `Admin (${auth.admin.email}) ${balanceDelta > 0 ? 'cộng' : 'trừ'} số dư ${Math.abs(balanceDelta).toLocaleString('vi-VN')}đ`,
         balanceBefore,
         balanceAfter,
       });
     }
+
+    await logAction({
+      action: 'update_user',
+      actor: auth.admin.userId,
+      actorRole: 'admin',
+      target: 'user',
+      targetId: id,
+      ipAddress: getClientIP(request),
+      description: `Admin cập nhật người dùng ${updatedUser.email}${
+        balanceDelta !== 0 ? ` (biến động số dư: ${balanceDelta > 0 ? '+' : ''}${balanceDelta}đ)` : ''
+      }`,
+    });
 
     return NextResponse.json({ success: true, data: sanitizeUser(updatedUser) });
   } catch (error) {
@@ -222,7 +294,7 @@ export async function PUT(request: NextRequest, context: { params: Promise<{ id:
   }
 }
 
-// DELETE /api/admin/user/[id] - Xóa người dùng
+// DELETE /api/admin/user/[id] - Xóa người dùng & xóa cache phiên xác thực
 export async function DELETE(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   try {
     const auth = getAuthenticatedAdmin(request);
@@ -245,6 +317,18 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
     if (!user) {
       return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 });
     }
+
+    await invalidateUserAuthCache(id);
+
+    await logAction({
+      action: 'delete_user',
+      actor: auth.admin.userId,
+      actorRole: 'admin',
+      target: 'user',
+      targetId: id,
+      ipAddress: getClientIP(request),
+      description: `Admin xóa tài khoản ${user.email}`,
+    });
 
     return NextResponse.json({ success: true, data: sanitizeUser(user) });
   } catch (error) {

@@ -46,19 +46,18 @@ export async function GET(
     }
 
     const isAdmin = userRole === 'admin' || userRole === 'staff';
-    const isDirectBuyer =
-      account.status === 'sold' && account.soldTo && account.soldTo.toString() === userId;
 
-    if (!isAdmin && !isDirectBuyer) {
-      const order = await Order.exists({
-        accountId: account._id,
+    if (!isAdmin) {
+      // Bắt buộc phải có đơn hàng hợp lệ đang ở trạng thái 'completed' (chặn xem lại tài khoản của đơn đã hoàn tiền/hủy)
+      const activeCompletedOrder = await Order.exists({
         userId,
         status: 'completed',
+        $or: [{ accountId: account._id }, { 'accounts._id': account._id }],
       });
 
-      if (!order) {
+      if (!activeCompletedOrder) {
         return NextResponse.json(
-          { success: false, error: 'You do not own this account' },
+          { success: false, error: 'Bạn không sở hữu tài khoản này hoặc đơn hàng đã hoàn tiền.' },
           { status: 403 }
         );
       }

@@ -4,6 +4,9 @@ import { connectDB } from '@/lib/db';
 import Product from '@/lib/models/Product';
 import { getTokenFromCookies } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
+import { hasApiAccess, Role } from '@/lib/config/permissions';
+import { invalidateCacheByPrefix } from '@/lib/cache-helper';
+import { logAdminAction } from '@/lib/admin-logger';
 
 const VALID_PLATFORMS = new Set(['tiktok', 'shopee', 'lazada', 'gmail', 'hotmail']);
 const VALID_STATUSES = new Set(['available', 'soldout']);
@@ -12,22 +15,32 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function verifyAdminRequest(request: NextRequest) {
+function resolveRole(request: NextRequest): Role | null {
+  const headerRole = request.headers.get('x-user-role') as Role | null;
+  if (headerRole) return headerRole;
   const token = getTokenFromCookies(request);
   const decoded = token ? verifyToken(token) : null;
-  if (!decoded) {
+  return (decoded?.role as Role) || null;
+}
+
+function verifyAdminRequest(request: NextRequest, allowReadOnlyStaff = false) {
+  const role = resolveRole(request);
+  if (!role) {
     return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
   }
-  if (decoded.role !== 'admin') {
+  if (allowReadOnlyStaff && hasApiAccess(role, '/api/admin/products', 'GET')) {
+    return null;
+  }
+  if (role !== 'admin') {
     return NextResponse.json({ success: false, error: 'Forbidden' }, { status: 403 });
   }
   return null;
 }
 
-// GET /api/admin/products - Lấy danh sách sản phẩm từ MongoDB
+// GET /api/admin/products - Lấy danh sách sản phẩm từ MongoDB (Admin & Staff read-only cho dropdown kho)
 export async function GET(request: NextRequest) {
   try {
-    const authError = verifyAdminRequest(request);
+    const authError = verifyAdminRequest(request, true);
     if (authError) return authError;
 
     const conn = await connectDB();
@@ -43,7 +56,7 @@ export async function GET(request: NextRequest) {
     const rawPage = Number.parseInt(searchParams.get('page') || '1', 10);
     const rawLimit = Number.parseInt(searchParams.get('limit') || '20', 10);
     const page = Number.isFinite(rawPage) && rawPage > 0 ? rawPage : 1;
-    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 100) : 20;
+    const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(rawLimit, 1000) : 20;
 
     const query: Record<string, unknown> = {};
     if (platform && VALID_PLATFORMS.has(platform)) query.platform = platform;
@@ -124,6 +137,14 @@ export async function POST(request: NextRequest) {
         ? { importFormat: importFormat.trim() }
         : {}),
       ...(typeof image === 'string' && image.trim() ? { image: image.trim() } : {}),
+    });
+
+    await invalidateCacheByPrefix('products:');
+    await logAdminAction(request, {
+      action: 'create',
+      resource: 'product',
+      resourceId: product._id.toString(),
+      description: `Đã tạo sản phẩm mới [${product.title}] (${product.price.toLocaleString('vi-VN')}đ).`,
     });
 
     return NextResponse.json(

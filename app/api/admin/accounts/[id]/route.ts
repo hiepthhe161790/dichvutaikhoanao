@@ -2,11 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Account from '@/lib/models/Account';
-import Product from '@/lib/models/Product';
-import ProductProviderMapping from '@/lib/models/ProductProviderMapping';
 import { encrypt, decrypt } from '@/lib/encryption';
 import { ROLE_POLICIES, Role } from '@/lib/config/permissions';
 import { logAdminAction } from '@/lib/admin-logger';
+import { syncProductStockAndStatus } from '@/lib/utils/product-sync';
 
 // GET /api/admin/accounts/[id] - Xem chi tiết account trong kho (Admin / Staff)
 export async function GET(
@@ -127,18 +126,15 @@ export async function PUT(
     }
 
     if (updated.productId) {
-      const [availableCount, totalCount, hasActiveExternalMapping] = await Promise.all([
-        Account.countDocuments({ productId: updated.productId, status: 'available' }),
-        Account.countDocuments({ productId: updated.productId }),
-        ProductProviderMapping.exists({ localProductId: updated.productId, isActive: true }),
-      ]);
-
-      await Product.findByIdAndUpdate(updated.productId, {
-        availableCount,
-        accountCount: totalCount,
-        status: availableCount > 0 || hasActiveExternalMapping ? 'available' : 'soldout',
-      });
+      await syncProductStockAndStatus(updated.productId);
     }
+
+    await logAdminAction(request, {
+      action: 'update',
+      resource: 'account',
+      resourceId: id,
+      description: `Đã cập nhật thông tin tài khoản kho [${updated.username}].`,
+    });
 
     if (updated.password) updated.password = decrypt(updated.password);
     if (updated.emailPassword) updated.emailPassword = decrypt(updated.emailPassword);
@@ -188,6 +184,20 @@ export async function DELETE(
       );
     }
 
+    const existingAcc = await Account.findById(id).select('status productId username').lean<any>();
+    if (!existingAcc) {
+      return NextResponse.json(
+        { success: false, error: 'Account not found' },
+        { status: 404 }
+      );
+    }
+    if (existingAcc.status === 'sold') {
+      return NextResponse.json(
+        { success: false, error: 'Không thể xóa tài khoản đã bán cho khách hàng.' },
+        { status: 400 }
+      );
+    }
+
     const deleted = await Account.findByIdAndDelete(id);
     if (!deleted) {
       return NextResponse.json(
@@ -197,17 +207,7 @@ export async function DELETE(
     }
 
     if (deleted.productId) {
-      const [availableCount, totalCount, hasActiveExternalMapping] = await Promise.all([
-        Account.countDocuments({ productId: deleted.productId, status: 'available' }),
-        Account.countDocuments({ productId: deleted.productId }),
-        ProductProviderMapping.exists({ localProductId: deleted.productId, isActive: true }),
-      ]);
-
-      await Product.findByIdAndUpdate(deleted.productId, {
-        availableCount,
-        accountCount: totalCount,
-        status: availableCount > 0 || hasActiveExternalMapping ? 'available' : 'soldout',
-      });
+      await syncProductStockAndStatus(deleted.productId);
     }
 
     await logAdminAction(request, {

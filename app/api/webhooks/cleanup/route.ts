@@ -14,10 +14,44 @@ function verifySecretConstantTime(provided: string, expected: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-/**
- * GET /api/webhooks/cleanup
- * Manual cleanup endpoint for Admin
- */
+async function performSafeCleanup() {
+  const now = new Date();
+  const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+
+  // 1. Mark stale pending webhooks older than 24h as expired FIRST
+  const updateResult = await Webhook.updateMany(
+    {
+      status: 'pending',
+      updatedAt: { $lt: twentyFourHoursAgo },
+    },
+    {
+      $set: {
+        status: 'expired',
+        expiresAt: now,
+      },
+    }
+  );
+
+  // 2. Delete ONLY pending/expired webhooks past expiresAt (NEVER delete 'completed' or 'mismatch' forensic logs!)
+  const webhookDeleteResult = await Webhook.deleteMany({
+    status: { $in: ['pending', 'expired'] },
+    expiresAt: { $lt: now },
+  });
+
+  // 3. Delete resolved ExternalOrderLogs older than 15 days (NEVER delete 'pending' logs awaiting manual reconciliation!)
+  const fifteenDaysAgo = new Date(now.getTime() - 15 * 24 * 60 * 60 * 1000);
+  const deleteLogsResult = await ExternalOrderLog.deleteMany({
+    status: { $in: ['success', 'failed'] },
+    createdAt: { $lt: fifteenDaysAgo },
+  });
+
+  return {
+    expiredCount: updateResult.modifiedCount,
+    webhooksDeleted: webhookDeleteResult.deletedCount,
+    externalLogsDeleted: deleteLogsResult.deletedCount,
+  };
+}
+
 export async function GET(req: NextRequest): Promise<NextResponse> {
   try {
     await connectDB();
@@ -38,8 +72,8 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       );
     }
 
-    const user = await User.findById(decoded.userId).lean<{ role?: string }>();
-    if (!user || user.role !== 'admin') {
+    const user = await User.findById(decoded.userId).lean<{ role?: string; status?: string }>();
+    if (!user || user.role !== 'admin' || user.status !== 'active') {
       return NextResponse.json(
         { success: false, error: 'Forbidden - Admin access required' },
         { status: 403 }
@@ -54,40 +88,17 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
       }
     }
 
-    const now = new Date();
-    const result = await Webhook.deleteMany({
-      status: { $in: ['pending', 'expired'] },
-      expiresAt: { $lt: now },
-    });
-
-    const fifteenDaysAgo = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
-    const deleteLogsResult = await ExternalOrderLog.deleteMany({
-      createdAt: { $lt: fifteenDaysAgo },
-    });
-
-    const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const updateResult = await Webhook.updateMany(
-      {
-        status: 'pending',
-        updatedAt: { $lt: twentyFourHoursAgo },
-      },
-      {
-        $set: {
-          status: 'expired',
-          expiresAt: now,
-        },
-      }
-    );
+    const stats = await performSafeCleanup();
 
     return NextResponse.json({
       success: true,
       message: 'Cleanup completed',
-      deletedCount: result.deletedCount + deleteLogsResult.deletedCount,
-      expiredCount: updateResult.modifiedCount,
+      deletedCount: stats.webhooksDeleted + stats.externalLogsDeleted,
+      expiredCount: stats.expiredCount,
       stats: {
-        webhooksDeleted: result.deletedCount,
-        sessionsExpired: updateResult.modifiedCount,
-        externalLogsDeleted: deleteLogsResult.deletedCount,
+        webhooksDeleted: stats.webhooksDeleted,
+        sessionsExpired: stats.expiredCount,
+        externalLogsDeleted: stats.externalLogsDeleted,
       },
     });
   } catch (error) {
@@ -99,10 +110,6 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
   }
 }
 
-/**
- * POST /api/webhooks/cleanup
- * Scheduled cleanup (requires CRON_SECRET - fail-closed)
- */
 export async function POST(req: NextRequest): Promise<NextResponse> {
   try {
     const authHeader = req.headers.get('authorization') || '';
@@ -114,17 +121,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     await connectDB();
 
-    const now = new Date();
-
-    const deleteResult = await Webhook.deleteMany({
-      status: { $in: ['pending', 'expired'] },
-      $or: [{ expiresAt: { $lt: now } }, { status: 'expired' }],
-    });
-
-    const fifteenDaysAgo = new Date(Date.now() - 15 * 24 * 60 * 60 * 1000);
-    const deleteLogsResult = await ExternalOrderLog.deleteMany({
-      createdAt: { $lt: fifteenDaysAgo },
-    });
+    const stats = await performSafeCleanup();
 
     const [pendingCount, completedCount] = await Promise.all([
       Webhook.countDocuments({ status: 'pending' }),
@@ -134,12 +131,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({
       success: true,
       message: 'Scheduled cleanup executed',
-      deletedCount: deleteResult.deletedCount + deleteLogsResult.deletedCount,
+      deletedCount: stats.webhooksDeleted + stats.externalLogsDeleted,
       stats: {
         pendingSessions: pendingCount,
         completedSessions: completedCount,
-        expiredDeleted: deleteResult.deletedCount,
-        externalLogsDeleted: deleteLogsResult.deletedCount,
+        expiredDeleted: stats.webhooksDeleted,
+        externalLogsDeleted: stats.externalLogsDeleted,
       },
     });
   } catch (error) {

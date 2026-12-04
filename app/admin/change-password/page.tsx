@@ -38,8 +38,8 @@ export default function AdminChangePasswordPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errors, setErrors] = useState<Partial<ChangePasswordForm>>({});
 
-  // Check if user is admin
-  if (!user || user.role !== 'admin') {
+  // Check if user is admin or staff
+  if (!user || (user.role !== 'admin' && user.role !== 'staff')) {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-slate-950 flex items-center justify-center">
         <div className="text-center">
@@ -128,9 +128,9 @@ export default function AdminChangePasswordPage() {
           confirmPassword: "",
         });
 
-        // Redirect to admin profile after 2 seconds
+        // Redirect after 2 seconds
         setTimeout(() => {
-          router.push("/admin/profile");
+          router.push(user?.role === 'admin' ? "/admin/profile" : "/admin");
         }, 2000);
       } else {
         toast.error("Đổi mật khẩu thất bại", {

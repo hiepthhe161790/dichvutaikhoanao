@@ -4,6 +4,8 @@ import { connectDB } from '@/lib/db';
 import User from '@/lib/models/User';
 import { hashPassword, isStrongPassword } from '@/lib/auth';
 import { forgotPasswordLimiter, getClientIP } from '@/lib/rate-limiter';
+import { invalidateUserAuthCache } from '@/lib/middleware/auth';
+import { logAction } from '@/lib/utils/logger';
 
 const MAX_OTP_ATTEMPTS = 5;
 
@@ -135,10 +137,25 @@ export async function POST(request: NextRequest) {
         password: hashedNewPassword,
         resetPasswordAttempts: 0,
       },
+      $inc: {
+        tokenVersion: 1,
+      },
       $unset: {
         resetPasswordCode: 1,
         resetPasswordExpires: 1,
       },
+    });
+
+    await invalidateUserAuthCache(user._id.toString());
+
+    await logAction({
+      action: 'update_reset_password',
+      actor: user._id.toString(),
+      actorRole: user.role,
+      target: 'user',
+      targetId: user._id.toString(),
+      ipAddress: clientIP,
+      description: 'Đặt lại mật khẩu qua OTP email và thu hồi các phiên JWT cũ',
     });
 
     return NextResponse.json({

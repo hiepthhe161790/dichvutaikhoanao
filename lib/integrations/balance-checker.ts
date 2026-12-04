@@ -3,6 +3,7 @@ import { apiEngine } from './engine';
 import Provider from '@/lib/models/Provider';
 import type { IProviderConfig } from './types';
 import { connectDB } from '@/lib/db';
+import { escapeHtml } from '@/lib/utils/html';
 
 /**
  * Check balance of an external provider asynchronously and send Telegram alert if low.
@@ -11,7 +12,7 @@ import { connectDB } from '@/lib/db';
 export async function checkAndAlertLowBalance(providerId: string): Promise<void> {
   try {
     await connectDB();
-    const providerDoc = await Provider.findById(providerId);
+    const providerDoc = await Provider.findById(providerId).select('+authValue');
     if (!providerDoc || providerDoc.status !== 'active') return;
 
     // Chuyển doc sang config structure
@@ -35,9 +36,9 @@ export async function checkAndAlertLowBalance(providerId: string): Promise<void>
     // Kiểm tra và cảnh báo số dư thấp
     const alertLimit = providerConfig.lowBalanceAlert || 100000; // Mặc định cảnh báo ở mức 100k VND
     if (connResult.balance < alertLimit) {
-      const message = 
+      const message =
         `⚠️ <b>CẢNH BÁO: Số dư đối tác thấp</b>\n` +
-        `• Nhà cung cấp: <b>${providerDoc.name}</b>\n` +
+        `• Nhà cung cấp: <b>${escapeHtml(providerDoc.name)}</b>\n` +
         `• Số dư hiện tại: <pre>${connResult.balance.toLocaleString('vi-VN')} đ</pre>\n` +
         `• Hạn mức cảnh báo: <pre>${alertLimit.toLocaleString('vi-VN')} đ</pre>\n` +
         `👉 Vui lòng nạp thêm tiền để tránh gián đoạn dịch vụ đại lý/reseller!`;

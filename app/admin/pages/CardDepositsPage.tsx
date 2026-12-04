@@ -37,8 +37,11 @@ const CARD_TYPES = [
   { value: "viettel", label: "Viettel" },
   { value: "mobifone", label: "Mobifone" },
   { value: "vinaphone", label: "Vinaphone" },
+  { value: "vietnamobile", label: "Vietnamobile" },
+  { value: "gmobile", label: "Gmobile" },
   { value: "zing", label: "Zing" },
   { value: "gate", label: "Gate" },
+  { value: "garena", label: "Garena" },
   { value: "vcoin", label: "Vcoin" },
 ];
 
@@ -364,7 +367,8 @@ export function CardDepositsPage() {
                           {card.amount.toLocaleString("vi-VN")}đ
                         </div>
                         <div className="text-xs text-green-600 dark:text-green-400 font-medium">
-                          Thực nhận: {card.actualAmount.toLocaleString("vi-VN")}đ (phí {card.fee}%)
+                          Thực nhận: {card.actualAmount.toLocaleString("vi-VN")}đ (phí{" "}
+                          {card.fee ?? (card.amount > 0 ? Math.round((1 - card.actualAmount / card.amount) * 100) : 0)}%)
                         </div>
                       </td>
                       <td className="px-4 py-3.5 text-center">

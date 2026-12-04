@@ -133,22 +133,35 @@ class SimpleRateLimiter {
   }
 }
 
-export const loginLimiter = new SimpleRateLimiter(5, 15 * 60 * 1000); // 5 attempts per 15 minutes
+export const loginLimiter = new SimpleRateLimiter(5, 15 * 60 * 1000); // 5 attempts per 15 minutes per IP+Account
+export const loginIpLimiter = new SimpleRateLimiter(20, 15 * 60 * 1000); // 20 attempts per 15 minutes per IP (anti password spraying)
 export const registerLimiter = new SimpleRateLimiter(3, 15 * 60 * 1000); // 3 registrations per 15 minutes
 export const forgotPasswordLimiter = new SimpleRateLimiter(5, 15 * 60 * 1000); // 5 attempts per 15 minutes
+export const supportLimiter = new SimpleRateLimiter(10, 15 * 60 * 1000); // 10 tickets/replies per 15 minutes
+export const apiKeyLimiter = new SimpleRateLimiter(5, 15 * 60 * 1000); // 5 API key rotations per 15 minutes
 export const webhookLimiter = new SimpleRateLimiter(30, 60 * 1000); // 30 invalid attempts per minute
 export const apiLimiter = new SimpleRateLimiter(100, 60 * 1000); // 100 per minute
 
 /**
- * Helper to extract trusted client IP from request
+ * Helper to extract trusted client IP from request without trusting spoofable X-Real-IP
+ * or spoofed CF-Connecting-IP on direct *.onrender.com requests.
  */
 export function getClientIP(request: Request): string {
+  const host = (request.headers.get('host') || '').toLowerCase();
   const cfIP = request.headers.get('cf-connecting-ip');
-  if (cfIP) return cfIP.trim();
+  const cfRay = request.headers.get('cf-ray');
 
-  const realIP = request.headers.get('x-real-ip');
-  if (realIP) return realIP.trim();
+  // Only trust CF-Connecting-IP when request comes through Cloudflare proxy (not direct .onrender.com origin)
+  if (
+    cfIP &&
+    cfRay &&
+    !host.endsWith('.onrender.com') &&
+    process.env.TRUST_CLOUDFLARE !== 'false'
+  ) {
+    return cfIP.trim();
+  }
 
+  // Standard reverse proxies (Render, Nginx, AWS ALB) append the true client socket IP at the end of X-Forwarded-For
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) {
     const parts = forwarded.split(',').map((ip) => ip.trim()).filter(Boolean);

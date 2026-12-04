@@ -38,8 +38,10 @@ export async function GET(request: NextRequest) {
 
   await connectDB();
 
-  // Verify invoice existence and ownership once upfront
-  const initialInvoice = await Invoice.findOne({ orderCode: orderCodeNum }).lean<{ userId?: string; status?: string }>();
+  const initialInvoice = await Invoice.findOne({ orderCode: orderCodeNum }).lean<{
+    userId?: string;
+    status?: string;
+  }>();
   if (!initialInvoice) {
     return new Response(JSON.stringify({ error: 'Invoice not found' }), {
       status: 404,
@@ -68,13 +70,13 @@ export async function GET(request: NextRequest) {
 
   const customReadable = new ReadableStream({
     async start(controller) {
-      const checkStatus = async (): Promise<boolean> => {
+      const checkStatus = async (): Promise<'done' | 'failed' | 'expired' | 'pending'> => {
         if (isRedisEnabled && redis) {
           try {
             const cachedStatus = await redis.get<string>(`payment-status:${orderCodeNum}`);
-            if (cachedStatus === 'done') {
-              return true;
-            }
+            if (cachedStatus === 'done') return 'done';
+            if (cachedStatus === 'failed') return 'failed';
+            if (cachedStatus === 'expired') return 'expired';
           } catch (redisError) {
             console.error('[Stream Webhook] Redis get status error:', redisError);
           }
@@ -82,24 +84,34 @@ export async function GET(request: NextRequest) {
 
         try {
           const inv = await Invoice.findOne({ orderCode: orderCodeNum })
-            .select('status')
-            .lean<{ status?: string }>();
-          if (inv && inv.status === 'completed') {
+            .select('status expiresAt')
+            .lean<{ status?: string; expiresAt?: Date }>();
+          if (!inv) return 'failed';
+          if (inv.status === 'completed') {
             if (isRedisEnabled && redis) {
               await redis.set(`payment-status:${orderCodeNum}`, 'done', { ex: 3600 });
             }
-            return true;
+            return 'done';
+          }
+          if (inv.status === 'failed') return 'failed';
+          if (inv.status === 'expired' || (inv.expiresAt && new Date(inv.expiresAt) < new Date())) {
+            return 'expired';
           }
         } catch (dbError) {
           console.error('[Stream Webhook] DB find invoice error:', dbError);
         }
 
-        return false;
+        return 'pending';
       };
 
-      if (initialInvoice.status === 'completed' || (await checkStatus())) {
+      const initialCheck =
+        initialInvoice.status === 'completed' ? 'done' : await checkStatus();
+
+      if (initialCheck === 'done' || initialCheck === 'failed' || initialCheck === 'expired') {
         try {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ status: 'done' })}\n\n`));
+          controller.enqueue(
+            encoder.encode(`data: ${JSON.stringify({ status: initialCheck })}\n\n`)
+          );
           controller.close();
         } catch {}
         cleanup();
@@ -122,19 +134,23 @@ export async function GET(request: NextRequest) {
 
         if (ticks > maxTicks) {
           try {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ status: 'timeout' })}\n\n`));
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify({ status: 'timeout' })}\n\n`)
+            );
             controller.close();
           } catch {}
           cleanup();
           return;
         }
 
-        const isPaid = await checkStatus();
+        const currentState = await checkStatus();
         if (closed) return;
 
-        if (isPaid) {
+        if (currentState === 'done' || currentState === 'failed' || currentState === 'expired') {
           try {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ status: 'done' })}\n\n`));
+            controller.enqueue(
+              encoder.encode(`data: ${JSON.stringify({ status: currentState })}\n\n`)
+            );
             controller.close();
           } catch {}
           cleanup();
@@ -165,9 +181,11 @@ export async function GET(request: NextRequest) {
 
   return new Response(customReadable, {
     headers: {
-      'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+      'Content-Encoding': 'none',
     },
   });
 }

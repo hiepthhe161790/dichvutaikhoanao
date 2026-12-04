@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
-export type TransactionType = 'deposit' | 'withdraw' | 'purchase' | 'refund';
+export type TransactionType = 'deposit' | 'withdraw' | 'purchase' | 'refund' | 'admin_adjust';
 export type TransactionStatus = 'pending' | 'completed' | 'failed' | 'cancelled';
 export type TransactionMethod =
   | 'bank'
@@ -20,6 +20,7 @@ export interface ITransaction extends Document {
   method: TransactionMethod;
   description?: string;
   relatedOrderId?: mongoose.Types.ObjectId;
+  relatedModel?: 'Order' | 'ServiceOrder' | 'Invoice' | 'CardDeposit';
   balanceBefore: number;
   balanceAfter: number;
   createdAt: Date;
@@ -28,51 +29,54 @@ export interface ITransaction extends Document {
 
 const TransactionSchema: Schema = new Schema(
   {
-    userId: { 
-      type: Schema.Types.ObjectId, 
+    userId: {
+      type: Schema.Types.ObjectId,
       required: true,
       index: true,
-      ref: 'User'
+      ref: 'User',
     },
-    type: { 
-      type: String, 
-      enum: ['deposit', 'withdraw', 'purchase', 'refund'],
+    type: {
+      type: String,
+      enum: ['deposit', 'withdraw', 'purchase', 'refund', 'admin_adjust'],
       required: true,
-      index: true
+      index: true,
     },
-    amount: { 
-      type: Number, 
-      required: true 
+    amount: {
+      type: Number,
+      required: true,
     },
-    status: { 
-      type: String, 
+    status: {
+      type: String,
       enum: ['pending', 'completed', 'failed', 'cancelled'],
       default: 'completed',
-      index: true
+      index: true,
     },
-    method: { 
-      type: String, 
+    method: {
+      type: String,
       enum: ['bank', 'wallet', 'credit_card', 'crypto', 'payos', 'manual', 'card', 'system'],
-      required: true
+      required: true,
     },
     description: { type: String },
-    relatedOrderId: { 
+    relatedOrderId: {
       type: Schema.Types.ObjectId,
-      ref: 'Order'
+      refPath: 'relatedModel',
     },
-    balanceBefore: { 
-      type: Number, 
-      required: true 
+    relatedModel: {
+      type: String,
+      enum: ['Order', 'ServiceOrder', 'Invoice', 'CardDeposit'],
     },
-    balanceAfter: { 
-      type: Number, 
-      required: true 
+    balanceBefore: {
+      type: Number,
+      required: true,
+    },
+    balanceAfter: {
+      type: Number,
+      required: true,
     },
   },
   { timestamps: true }
 );
 
-// Indexes for fast queries
 TransactionSchema.index({ userId: 1, createdAt: -1 });
 TransactionSchema.index({ type: 1, status: 1 });
 

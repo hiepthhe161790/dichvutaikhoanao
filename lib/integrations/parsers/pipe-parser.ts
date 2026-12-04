@@ -6,12 +6,14 @@ export const pipeParser: ResponseParser = {
 
     for (const item of items) {
       if (typeof item !== 'string') continue;
+      const trimmedItem = item.trim();
+      if (!trimmedItem) continue;
 
-      const parts = item.split('|');
+      const parts = trimmedItem.split('|');
       const account: ParsedAccount = {
         username: '',
         password: '',
-        _raw: item,
+        _raw: trimmedItem,
       };
 
       fields.forEach((field, index) => {
@@ -24,7 +26,12 @@ export const pipeParser: ResponseParser = {
         }
       });
 
-      if (account.username || account.password) {
+      // Fallback so email-only or cookie/token-only formats are never silently dropped
+      if (!account.username) {
+        account.username = account.email || parts[0]?.trim() || trimmedItem;
+      }
+
+      if (account.username || account.password || account._raw) {
         results.push(account);
       }
     }

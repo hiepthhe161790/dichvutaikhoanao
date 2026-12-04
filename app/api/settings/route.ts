@@ -7,15 +7,16 @@ export const dynamic = 'force-dynamic';
 // GET /api/settings - Lấy settings công khai cho user
 export async function GET(request: NextRequest) {
   try {
-    await connectDB();
+    const conn = await connectDB();
+    if (!conn) {
+      return NextResponse.json({ success: false, error: 'Database not available' }, { status: 503 });
+    }
 
-    // Lấy settings, nếu chưa có thì tạo mặc định
     let settings = await Settings.findOne();
     if (!settings) {
       settings = new Settings();
       await settings.save();
     }
-    console.log("SERVER SETTINGS:", settings.enableAutoDeposit, settings.enableManualDeposit);
 
     // Chỉ trả về thông tin công khai cho user
     return NextResponse.json({

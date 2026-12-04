@@ -23,7 +23,11 @@ export function TransactionModal({
 
   useEffect(() => {
     if (transaction) {
-      setStatus(transaction.status === "pending" ? "completed" : transaction.status);
+      setStatus(
+        transaction.status === "pending" || transaction.status === "expired"
+          ? "completed"
+          : transaction.status
+      );
     }
   }, [transaction, isOpen]);
 
@@ -175,8 +179,12 @@ export function TransactionModal({
                 className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="completed">Đã duyệt (Cộng {totalCredit.toLocaleString("vi-VN")}đ vào ví)</option>
-                <option value="failed">Từ chối / Hủy giao dịch</option>
-                <option value="pending">Đang chờ xử lý</option>
+                <option value="failed">
+                  {transaction.status === "completed" ? "Thu hồi số dư & Hủy duyệt" : "Từ chối / Hủy giao dịch"}
+                </option>
+                {transaction.status !== "completed" && (
+                  <option value="pending">Đang chờ xử lý</option>
+                )}
               </select>
             </div>
 

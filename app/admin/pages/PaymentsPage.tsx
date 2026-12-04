@@ -25,7 +25,7 @@ interface APITransaction {
   amount: number;
   bonus: number;
   totalAmount: number;
-  status: "pending" | "completed" | "failed";
+  status: "pending" | "completed" | "failed" | "expired";
   time: string;
   date: string;
   description: string;
@@ -191,6 +191,7 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
       pending: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400",
       completed: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
       failed: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
+      expired: "bg-gray-200 text-gray-700 dark:bg-slate-700 dark:text-gray-300",
     };
     return badges[status as keyof typeof badges] || "bg-gray-100 text-gray-700";
   };
@@ -528,9 +529,16 @@ export function PaymentsPage({ onOpenTransactionModal }: PaymentsPageProps) {
                           transaction.status
                         )}`}
                       >
-                        <option value="pending">Đang xử lý</option>
+                        {transaction.status !== "completed" && (
+                          <option value="pending">Đang xử lý</option>
+                        )}
+                        {transaction.status === "expired" && (
+                          <option value="expired">Đã hết hạn</option>
+                        )}
                         <option value="completed">Đã duyệt</option>
-                        <option value="failed">Từ chối</option>
+                        <option value="failed">
+                          {transaction.status === "completed" ? "Thu hồi / Từ chối" : "Từ chối"}
+                        </option>
                       </select>
                     </td>
                     <td className="px-6 py-4 text-gray-700 dark:text-gray-300 text-sm whitespace-nowrap">

@@ -4,10 +4,11 @@ import { connectDB } from '@/lib/db';
 import Account from '@/lib/models/Account';
 import Product from '@/lib/models/Product';
 import { logAdminAction } from '@/lib/admin-logger';
-import { encrypt } from '@/lib/encryption';
+import { encrypt, decrypt } from '@/lib/encryption';
 import { getTokenFromCookies } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
 import { hasApiAccess, Role } from '@/lib/config/permissions';
+import { syncProductStockAndStatus } from '@/lib/utils/product-sync';
 
 function verifyAccountsAccess(request: NextRequest) {
   const token = getTokenFromCookies(request);
@@ -108,20 +109,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const availableCount = await Account.countDocuments({
-      productId,
-      status: 'available',
-    });
-
-    const hasActiveExternalMappings =
-      Array.isArray(product.externalProductMappings) &&
-      product.externalProductMappings.some((m: any) => m.isActive !== false);
-
-    await Product.findByIdAndUpdate(product._id, {
-      availableCount,
-      accountCount: availableCount,
-      status: availableCount > 0 || hasActiveExternalMappings ? 'available' : 'soldout',
-    });
+    const syncResult = await syncProductStockAndStatus(product._id);
+    const availableCount = syncResult?.availableCount ?? 0;
 
     const duplicateCount = Math.max(0, accounts.length - uploadedCount);
 
@@ -252,9 +241,16 @@ export async function GET(request: NextRequest) {
         .lean(),
     ]);
 
+    const decryptedAccounts = accounts.map((acc: any) => ({
+      ...acc,
+      password: acc.password ? decrypt(acc.password) : '',
+      emailPassword: acc.emailPassword ? decrypt(acc.emailPassword) : undefined,
+      raw: acc.raw ? decrypt(acc.raw) : undefined,
+    }));
+
     return NextResponse.json({
       success: true,
-      data: accounts,
+      data: decryptedAccounts,
       pagination: {
         total,
         page,

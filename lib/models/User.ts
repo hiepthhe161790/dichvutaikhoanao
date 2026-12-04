@@ -17,6 +17,7 @@ export interface IUser extends Document {
   createdAt: Date;
   updatedAt: Date;
   lastLogin?: Date;
+  tokenVersion?: number;
   resetPasswordCode?: string;
   resetPasswordExpires?: Date;
   resetPasswordAttempts?: number;
@@ -87,6 +88,7 @@ const UserSchema: Schema = new Schema(
       default: true
     },
     lastLogin: { type: Date },
+    tokenVersion: { type: Number, default: 0 },
     resetPasswordCode: { type: String, select: false },
     resetPasswordExpires: { type: Date, select: false },
     resetPasswordAttempts: { type: Number, default: 0, select: false },

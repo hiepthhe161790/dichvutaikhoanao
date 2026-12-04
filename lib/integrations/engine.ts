@@ -1,4 +1,6 @@
 import axios, { AxiosError } from 'axios';
+import dns from 'dns/promises';
+import net from 'net';
 import { getAuthBuilder } from './auth';
 import { getParser } from './parsers';
 import { decrypt } from '@/lib/crypto';
@@ -25,6 +27,49 @@ function getNestedValue(obj: any, path: string | undefined): any {
   return current;
 }
 
+export function isBlockedIpAddress(ip: string): boolean {
+  const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '');
+
+  if (
+    normalized === '::1' ||
+    normalized === '::' ||
+    normalized === '0.0.0.0' ||
+    normalized.startsWith('fe80:') ||
+    normalized.startsWith('fc') ||
+    normalized.startsWith('fd') ||
+    normalized.startsWith('::ffff:')
+  ) {
+    // If IPv4-mapped IPv6 (e.g. ::ffff:127.0.0.1 or ::ffff:7f00:1), block all ::ffff: private/mapped forms on external URLs
+    if (normalized.startsWith('::ffff:')) {
+      const rest = normalized.slice(7);
+      if (net.isIPv4(rest)) {
+        return isBlockedIpAddress(rest);
+      }
+      return true; // Block hex-encoded IPv4-mapped IPv6 such as ::ffff:7f00:1
+    }
+    return true;
+  }
+
+  const ipv4Match = normalized.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4Match) {
+    const [, a, b] = ipv4Match.map(Number);
+    if (
+      a === 10 ||
+      a === 127 ||
+      a === 0 ||
+      a >= 224 ||
+      (a === 169 && b === 254) ||
+      (a === 192 && b === 168) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 100 && b >= 64 && b <= 127)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * SSRF Guard: Blocks non-HTTP(S) schemes and private/loopback/link-local/metadata hostnames & IPs
  */
@@ -44,46 +89,39 @@ export function validateSafeExternalUrl(rawUrl: string): string {
 
   if (
     hostname === 'localhost' ||
-    hostname === '0.0.0.0' ||
-    hostname === '::1' ||
+    hostname.endsWith('.localhost') ||
     hostname.endsWith('.local') ||
     hostname.endsWith('.internal') ||
-    hostname === 'metadata.google.internal'
+    hostname === 'metadata.google.internal' ||
+    isBlockedIpAddress(hostname)
   ) {
-    throw new Error('Blocked internal or loopback hostname');
-  }
-
-  // Check IPv4 private / loopback / link-local ranges
-  const ipv4Match = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ipv4Match) {
-    const [, a, b] = ipv4Match.map(Number);
-    if (
-      a === 10 ||
-      a === 127 ||
-      a === 0 ||
-      (a === 169 && b === 254) ||
-      (a === 192 && b === 168) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 100 && b >= 64 && b <= 127)
-    ) {
-      throw new Error('Blocked private or link-local IPv4 address');
-    }
-  }
-
-  // Check IPv6 loopback / unique-local / link-local
-  if (
-    hostname.startsWith('fe80:') ||
-    hostname.startsWith('fc00:') ||
-    hostname.startsWith('fd00:') ||
-    hostname.startsWith('::ffff:127.') ||
-    hostname.startsWith('::ffff:10.') ||
-    hostname.startsWith('::ffff:192.168.') ||
-    hostname.startsWith('::ffff:169.254.')
-  ) {
-    throw new Error('Blocked private or link-local IPv6 address');
+    throw new Error('Blocked internal, loopback, or private address');
   }
 
   return parsed.toString();
+}
+
+/**
+ * Async SSRF Guard with DNS resolution check (blocks nip.io / xip.io / internal DNS records)
+ */
+export async function validateSafeExternalUrlWithDns(rawUrl: string): Promise<string> {
+  const safeStr = validateSafeExternalUrl(rawUrl);
+  const parsed = new URL(safeStr);
+  const hostname = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+
+  if (!net.isIP(hostname)) {
+    const records = await dns.lookup(hostname, { all: true });
+    if (!records || records.length === 0) {
+      throw new Error(`Unable to resolve hostname: ${hostname}`);
+    }
+    for (const rec of records) {
+      if (isBlockedIpAddress(rec.address)) {
+        throw new Error('Hostname resolves to a blocked private or internal IP address');
+      }
+    }
+  }
+
+  return safeStr;
 }
 
 export class GenericApiEngine {
@@ -98,7 +136,8 @@ export class GenericApiEngine {
     }
 
     try {
-      const config = this.buildRequest(provider, 'GET', this.buildUrl(provider, endpoint));
+      const url = await validateSafeExternalUrlWithDns(this.buildUrl(provider, endpoint));
+      const config = this.buildRequest(provider, 'GET', url);
       const response = await axios(config);
       const latencyMs = Date.now() - start;
       const balance = this.extractBalance(response.data);
@@ -119,7 +158,8 @@ export class GenericApiEngine {
       throw new Error('Provider chưa cấu hình endpoint getProducts');
     }
 
-    const config = this.buildRequest(provider, 'GET', this.buildUrl(provider, endpoint));
+    const url = await validateSafeExternalUrlWithDns(this.buildUrl(provider, endpoint));
+    const config = this.buildRequest(provider, 'GET', url);
     const response = await axios(config);
 
     return this.normalizeProductList(response.data);
@@ -134,7 +174,9 @@ export class GenericApiEngine {
       throw new Error('Provider chưa cấu hình endpoint getProduct');
     }
 
-    const url = this.buildUrl(provider, endpointTemplate, { productId: externalProductId });
+    const url = await validateSafeExternalUrlWithDns(
+      this.buildUrl(provider, endpointTemplate, { productId: externalProductId })
+    );
     const config = this.buildRequest(provider, 'GET', url);
     const response = await axios(config);
 
@@ -156,7 +198,7 @@ export class GenericApiEngine {
 
     let url: string;
     try {
-      url = this.buildUrl(provider, endpoint);
+      url = await validateSafeExternalUrlWithDns(this.buildUrl(provider, endpoint));
     } catch (urlErr: any) {
       return { success: false, accounts: [], error: urlErr.message };
     }
@@ -175,7 +217,6 @@ export class GenericApiEngine {
       purchaseParams[buyConfig.couponParam] = coupon.trim();
     }
 
-    // Core parameters always take precedence and cannot be overwritten by extraBodyParams or coupon
     purchaseParams[buyConfig.productIdParam] = String(externalProductId);
     purchaseParams[buyConfig.quantityParam] = String(quantity);
 
@@ -204,7 +245,13 @@ export class GenericApiEngine {
       }
 
       const targetData = getNestedValue(raw, responseMap.dataField);
-      const rawItems: unknown[] = Array.isArray(targetData) ? targetData : [];
+      const rawItems: unknown[] = Array.isArray(targetData)
+        ? targetData
+        : typeof targetData === 'string' && targetData.trim()
+        ? targetData.split(/\r?\n/).filter(Boolean)
+        : targetData && typeof targetData === 'object'
+        ? [targetData]
+        : [];
 
       const parser = getParser(responseMap.itemFormat);
       const accounts: ParsedAccount[] = parser.parse(rawItems, responseMap.itemFields);
@@ -216,11 +263,16 @@ export class GenericApiEngine {
     } catch (error: any) {
       const rawErrorResponse = error.response?.data;
       const status = error.response?.status;
+      const errMsgStr = String(error?.message || '');
       const isTimeoutOrNetworkError =
         error?.code === 'ECONNABORTED' ||
         error?.code === 'ETIMEDOUT' ||
         error?.code === 'ECONNRESET' ||
-        (typeof status === 'number' && status >= 502 && status <= 504);
+        error?.code === 'EPIPE' ||
+        error?.code === 'UND_ERR_SOCKET' ||
+        /socket hang up|timeout|timed out/i.test(errMsgStr) ||
+        (typeof status === 'number' &&
+          ((status >= 502 && status <= 504) || status === 520 || status === 522 || status === 524));
 
       return {
         success: false,
@@ -241,7 +293,9 @@ export class GenericApiEngine {
       throw new Error('Provider chưa cấu hình endpoint getOrder');
     }
 
-    const url = this.buildUrl(provider, endpointTemplate, { orderId: externalOrderId });
+    const url = await validateSafeExternalUrlWithDns(
+      this.buildUrl(provider, endpointTemplate, { orderId: externalOrderId })
+    );
     const config = this.buildRequest(provider, 'GET', url);
     const response = await axios(config);
 

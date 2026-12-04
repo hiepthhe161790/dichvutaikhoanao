@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useAuth } from '@/lib/hooks/useAuth';
-import { EyeIcon, ClockIcon, CheckCircleIcon, XCircleIcon } from '@heroicons/react/24/outline';
+import { EyeIcon, ClockIcon, CheckCircleIcon, XCircleIcon, ArrowsRightLeftIcon } from '@heroicons/react/24/outline';
 import { DepositModal } from '../components/DepositModal';
 import { ProtectedRoute } from '@/lib/components/ProtectedRoute';
 import { useAuthContext } from '@/lib/context/AuthContext';
@@ -175,11 +176,20 @@ export default function InvoicePage() {
   return (
     <ProtectedRoute>
       <div className="p-6">
-        <div className="mb-6">
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Hoá đơn nạp tiền</h1>
-          <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-            Danh sách và chi tiết các hoá đơn nạp tiền của bạn.
-          </p>
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Hoá đơn nạp tiền</h1>
+            <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
+              Danh sách và chi tiết các hoá đơn nạp tiền của bạn.
+            </p>
+          </div>
+          <Link
+            href="/deposit/transactions"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium shadow-sm transition"
+          >
+            <ArrowsRightLeftIcon className="w-4 h-4" />
+            Xem biến động số dư
+          </Link>
         </div>
 
         {/* Statistics */}

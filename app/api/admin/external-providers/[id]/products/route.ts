@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Provider from '@/lib/models/Provider';
 import { apiEngine } from '@/lib/integrations/engine';
@@ -6,17 +7,15 @@ import type { IProviderConfig } from '@/lib/integrations/types';
 
 type Ctx = { params: Promise<{ id: string }> };
 
-/**
- * GET /api/admin/external-providers/[id]/products
- * 
- * Lấy danh sách sản phẩm từ provider để admin có thể chọn mapping.
- */
 export async function GET(_req: NextRequest, ctx: Ctx) {
   const { id } = await ctx.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return NextResponse.json({ success: false, error: 'ID provider không hợp lệ' }, { status: 400 });
+  }
   const conn = await connectDB();
   if (!conn) return NextResponse.json({ success: false, error: 'DB unavailable' }, { status: 503 });
 
-  const provider = await Provider.findById(id);
+  const provider = await Provider.findById(id).select('+authValue');
   if (!provider) return NextResponse.json({ success: false, error: 'Không tìm thấy provider' }, { status: 404 });
 
   if (!provider.endpoints?.getProducts) {

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import ServiceOrder from '@/lib/models/ServiceOrder';
+import User from '@/lib/models/User';
+import Transaction from '@/lib/models/Transaction';
 import { getTokenFromCookies } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
 import mongoose from 'mongoose';
@@ -135,36 +137,93 @@ export async function PATCH(
       );
     }
 
-    const order = await ServiceOrder.findById(orderId);
-    if (!order) {
+    const existingOrder = await ServiceOrder.findById(orderId).lean<any>();
+    if (!existingOrder) {
       return NextResponse.json(
         { success: false, error: 'Order not found' },
         { status: 404 }
       );
     }
 
-    if (order.status === 'refunded') {
+    if (
+      existingOrder.status === 'refunded' ||
+      existingOrder.status === 'cancelled' ||
+      existingOrder.status === 'failed' ||
+      (existingOrder.refundAmount ?? 0) > 0
+    ) {
       return NextResponse.json(
-        { success: false, error: 'Đơn hàng đã hoàn tiền, không thể thay đổi trạng thái.' },
+        { success: false, error: 'Đơn hàng đã hủy/thất bại/hoàn tiền, không thể thay đổi trạng thái.' },
         { status: 409 }
       );
     }
 
-    order.status = status;
+    const shouldAutoRefund =
+      (status === 'cancelled' || status === 'failed') && existingOrder.paymentStatus === 'paid';
+    const numericRefund = shouldAutoRefund ? existingOrder.totalPrice : 0;
 
-    if (status === 'processing' && !order.processStartedAt) {
-      order.processStartedAt = new Date();
+    const updateFields: Record<string, any> = { status };
+    if (status === 'processing' && !existingOrder.processStartedAt) {
+      updateFields.processStartedAt = new Date();
+    }
+    if (status === 'completed' && !existingOrder.processCompletedAt) {
+      updateFields.processCompletedAt = new Date();
+    }
+    if ((status === 'failed' || status === 'cancelled') && failureReason) {
+      updateFields.failureReason = String(failureReason).trim().slice(0, 500);
+    }
+    if (numericRefund > 0) {
+      updateFields.refundAmount = numericRefund;
     }
 
-    if (status === 'completed' && !order.processCompletedAt) {
-      order.processCompletedAt = new Date();
+    const order = await ServiceOrder.findOneAndUpdate(
+      {
+        _id: orderId,
+        status: { $nin: ['refunded', 'cancelled', 'failed'] },
+        $or: [{ refundAmount: { $exists: false } }, { refundAmount: { $lte: 0 } }],
+      },
+      { $set: updateFields },
+      { new: true }
+    );
+
+    if (!order) {
+      return NextResponse.json(
+        { success: false, error: 'Đơn hàng đã được xử lý bởi tiến trình khác.' },
+        { status: 409 }
+      );
     }
 
-    if (status === 'failed' && failureReason) {
-      order.failureReason = String(failureReason).trim();
-    }
+    if (numericRefund > 0) {
+      const updatedUser = await User.findByIdAndUpdate(
+        order.userId,
+        [
+          {
+            $set: {
+              balance: { $add: ['$balance', numericRefund] },
+              totalSpent: { $max: [0, { $subtract: ['$totalSpent', numericRefund] }] },
+            },
+          },
+        ],
+        { new: true }
+      );
 
-    await order.save();
+      if (updatedUser) {
+        const balanceAfter = updatedUser.balance;
+        const balanceBefore = balanceAfter - numericRefund;
+
+        await Transaction.create({
+          userId: updatedUser._id,
+          type: 'refund',
+          amount: numericRefund,
+          status: 'completed',
+          method: 'wallet',
+          description: `Hoàn tiền tự động đơn dịch vụ #${order._id.toString().slice(-6).toUpperCase()} (${status === 'cancelled' ? 'Đơn bị hủy' : 'Đơn thất bại'})`,
+          relatedOrderId: order._id,
+          relatedModel: 'ServiceOrder',
+          balanceBefore,
+          balanceAfter,
+        });
+      }
+    }
 
     return NextResponse.json({
       success: true,

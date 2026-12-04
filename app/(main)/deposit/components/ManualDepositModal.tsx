@@ -34,11 +34,13 @@ export function ManualDepositModal({
   const { user } = useAuth();
   const { settings } = useSettingsContext();
   const minDepositAmount = settings?.minDeposit || 10000;
+  const maxDepositAmount = settings?.maxDeposit || 50000000;
 
   const [mounted, setMounted] = useState(false);
   const [amount, setAmount] = useState<string>("");
   const [numericAmount, setNumericAmount] = useState<number>(0);
   const [orderCode, setOrderCode] = useState<string | null>(null);
+  const [depositDesc, setDepositDesc] = useState<string | null>(null);
   const [bankAccounts, setBankAccounts] = useState<any[]>([]);
   const [selectedBankId, setSelectedBankId] = useState<string>("");
   const [isManualSubmitted, setIsManualSubmitted] = useState(false);
@@ -93,6 +95,10 @@ export function ManualDepositModal({
   };
 
   const handleGenerateQR = async () => {
+    if (numericAmount > maxDepositAmount) {
+      toast.error(`Số tiền nạp tối đa là ${maxDepositAmount.toLocaleString("vi-VN")} VNĐ`);
+      return;
+    }
     if (numericAmount >= minDepositAmount && selectedBankId) {
       try {
         setIsSubmitting(true);
@@ -109,6 +115,7 @@ export function ManualDepositModal({
 
         if (resData.success && resData.data) {
           setOrderCode(resData.data.orderCode.toString());
+          setDepositDesc(resData.data.description || `NT${resData.data.orderCode}`);
         } else {
           throw new Error(resData.error || "Không thể tạo yêu cầu nạp tiền");
         }
@@ -131,6 +138,7 @@ export function ManualDepositModal({
     setAmount("");
     setNumericAmount(0);
     setOrderCode(null);
+    setDepositDesc(null);
     setIsManualSubmitted(false);
     onClose();
   };
@@ -153,7 +161,7 @@ export function ManualDepositModal({
   if (!isOpen || !mounted || typeof document === "undefined") return null;
 
   const selectedBank = bankAccounts.find((b) => b._id === selectedBankId);
-  const transferContent = orderCode ? `nap tien ${orderCode}` : "";
+  const transferContent = depositDesc || (orderCode ? `NT${orderCode}` : "");
 
   return createPortal(
     <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">

@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import BankAccount from '@/lib/models/BankAccount';
 import { getTokenFromCookies } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
+import { logAction } from '@/lib/utils/logger';
+import { sanitizePlainText } from '@/lib/utils/html';
+import { getClientIP } from '@/lib/rate-limiter';
 
 // Helper: verify admin
 function requireAdmin(request: NextRequest) {
@@ -83,6 +87,15 @@ export async function POST(request: NextRequest) {
     });
 
     const saved = await bankAccount.save();
+    await logAction({
+      action: 'create_bank_account',
+      actor: admin.userId,
+      actorRole: 'admin',
+      target: 'settings',
+      targetId: saved._id.toString(),
+      ipAddress: getClientIP(request),
+      description: `Admin thêm tài khoản ngân hàng nhận tiền [${saved.bankName} - ${saved.accountNumber}]`,
+    });
     return NextResponse.json({ success: true, data: saved }, { status: 201 });
   } catch (error) {
     console.error('Create bank account error:', error);
@@ -111,9 +124,9 @@ export async function PUT(request: NextRequest) {
     const body = await request.json();
     const { id, bankCode, bankName, accountNumber, accountName, isActive, displayOrder, note } = body;
 
-    if (!id) {
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
       return NextResponse.json(
-        { success: false, error: 'id is required' },
+        { success: false, error: 'Valid id is required' },
         { status: 400 }
       );
     }
@@ -121,13 +134,13 @@ export async function PUT(request: NextRequest) {
     const updated = await BankAccount.findByIdAndUpdate(
       id,
       {
-        ...(bankCode?.trim() && { bankCode: bankCode.toLowerCase().trim() }),
-        ...(bankName?.trim() && { bankName: bankName.trim() }),
-        ...(accountNumber?.trim() && { accountNumber: accountNumber.trim() }),
-        ...(accountName?.trim() && { accountName: accountName.trim().toUpperCase() }),
-        ...(isActive !== undefined && { isActive }),
-        ...(displayOrder !== undefined && { displayOrder }),
-        ...(note !== undefined && { note }),
+        ...(bankCode?.trim() && { bankCode: sanitizePlainText(bankCode, 30).toLowerCase() }),
+        ...(bankName?.trim() && { bankName: sanitizePlainText(bankName, 100) }),
+        ...(accountNumber?.trim() && { accountNumber: sanitizePlainText(accountNumber, 40) }),
+        ...(accountName?.trim() && { accountName: sanitizePlainText(accountName, 100).toUpperCase() }),
+        ...(isActive !== undefined && { isActive: Boolean(isActive) }),
+        ...(displayOrder !== undefined && { displayOrder: Number(displayOrder) || 0 }),
+        ...(note !== undefined && { note: sanitizePlainText(note, 250) }),
       },
       { new: true }
     );
@@ -138,6 +151,16 @@ export async function PUT(request: NextRequest) {
         { status: 404 }
       );
     }
+
+    await logAction({
+      action: 'update_bank_account',
+      actor: admin.userId,
+      actorRole: 'admin',
+      target: 'settings',
+      targetId: id,
+      ipAddress: getClientIP(request),
+      description: `Admin cập nhật tài khoản ngân hàng [${updated.bankName} - ${updated.accountNumber}]`,
+    });
 
     return NextResponse.json({ success: true, data: updated });
   } catch (error) {
@@ -167,9 +190,9 @@ export async function DELETE(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const id = searchParams.get('id');
 
-    if (!id) {
+    if (!id || !mongoose.Types.ObjectId.isValid(id)) {
       return NextResponse.json(
-        { success: false, error: 'id is required' },
+        { success: false, error: 'Valid id is required' },
         { status: 400 }
       );
     }
@@ -181,6 +204,16 @@ export async function DELETE(request: NextRequest) {
         { status: 404 }
       );
     }
+
+    await logAction({
+      action: 'delete_bank_account',
+      actor: admin.userId,
+      actorRole: 'admin',
+      target: 'settings',
+      targetId: id,
+      ipAddress: getClientIP(request),
+      description: `Admin xóa tài khoản ngân hàng [${deleted.bankName} - ${deleted.accountNumber}]`,
+    });
 
     return NextResponse.json({ success: true, message: 'Bank account deleted' });
   } catch (error) {

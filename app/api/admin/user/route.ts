@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import User from '@/lib/models/User';
-import { getTokenFromCookies, hashPassword, isValidEmail, sanitizeUser } from '@/lib/auth';
+import Transaction from '@/lib/models/Transaction';
+import { getTokenFromCookies, hashPassword, isValidEmail, isValidPhone, sanitizeUser } from '@/lib/auth';
 import { verifyToken } from '@/lib/jwt';
+import { sanitizePlainText } from '@/lib/utils/html';
+import { logAction } from '@/lib/utils/logger';
+import { getClientIP } from '@/lib/rate-limiter';
 
 const VALID_ROLES = new Set(['customer', 'admin', 'seller', 'staff']);
 const VALID_STATUSES = new Set(['active', 'blocked', 'pending']);
@@ -125,24 +129,28 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
 
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
-    const fullName = typeof body.fullName === 'string' ? body.fullName.trim() : '';
+    const fullName = sanitizePlainText(body.fullName, 80);
     const rawPassword = typeof body.password === 'string' ? body.password : '';
-    const phone =
-      typeof body.phone === 'string' && body.phone.trim()
-        ? body.phone.trim()
-        : `0${Date.now().toString().slice(-9)}`;
+    const hasCustomPhone = typeof body.phone === 'string' && body.phone.trim().length > 0;
+    const phone = hasCustomPhone
+      ? body.phone.replace(/[\s.-]/g, '').trim()
+      : `09${Date.now().toString().slice(-8)}`;
 
-    if (!email || !isValidEmail(email)) {
-      return NextResponse.json({ success: false, error: 'Invalid email address' }, { status: 400 });
+    if (!email || email.length > 254 || !isValidEmail(email)) {
+      return NextResponse.json({ success: false, error: 'Địa chỉ email không hợp lệ' }, { status: 400 });
+    }
+
+    if (hasCustomPhone && !isValidPhone(phone)) {
+      return NextResponse.json({ success: false, error: 'Số điện thoại không đúng định dạng Việt Nam' }, { status: 400 });
     }
 
     if (!fullName) {
-      return NextResponse.json({ success: false, error: 'Full name is required' }, { status: 400 });
+      return NextResponse.json({ success: false, error: 'Vui lòng nhập họ tên hợp lệ' }, { status: 400 });
     }
 
-    if (!rawPassword || rawPassword.length < 6) {
+    if (!rawPassword || rawPassword.length < 8 || rawPassword.length > 128) {
       return NextResponse.json(
-        { success: false, error: 'Password must be at least 6 characters' },
+        { success: false, error: 'Mật khẩu phải từ 8 đến 128 ký tự' },
         { status: 400 }
       );
     }
@@ -198,6 +206,32 @@ export async function POST(request: NextRequest) {
     });
 
     await user.save();
+
+    const initialBalance = Math.floor(balance);
+    if (initialBalance > 0) {
+      await Transaction.create({
+        userId: user._id,
+        type: 'admin_adjust',
+        amount: initialBalance,
+        status: 'completed',
+        method: 'manual',
+        description: 'Số dư khởi tạo khi Admin tạo tài khoản',
+        balanceBefore: 0,
+        balanceAfter: initialBalance,
+      });
+    }
+
+    const adminActorId = request.headers.get('x-user-id') || '';
+    await logAction({
+      action: 'create_user',
+      actor: adminActorId,
+      actorRole: 'admin',
+      target: 'user',
+      targetId: user._id.toString(),
+      ipAddress: getClientIP(request),
+      description: `Admin tạo mới người dùng ${user.email} (role=${user.role}, balance=${initialBalance}đ)`,
+    });
+
     return NextResponse.json({ success: true, data: sanitizeUser(user) }, { status: 201 });
   } catch (error) {
     console.error('Admin POST user error:', error);

@@ -6,10 +6,10 @@ import User from '@/lib/models/User';
 import Transaction from '@/lib/models/Transaction';
 import crypto from 'crypto';
 import { webhookLimiter, getClientIP } from '@/lib/rate-limiter';
-import { calculateBonusPercentage } from '@/lib/utils/bonus-utils';
 import { redis, isRedisEnabled } from '@/lib/redis';
 import { sendTelegramAlert } from '@/lib/notifications/telegram';
 import { logAction } from '@/lib/utils/logger';
+import { escapeHtml } from '@/lib/utils/html';
 
 interface WebhookRequestData {
   code?: string;
@@ -20,7 +20,7 @@ interface WebhookRequestData {
     accountNumber: string;
     amount: number;
     description: string;
-    reference: string;
+    reference?: string;
     transactionDateTime: string;
     virtualAccountNumber?: string;
     counterAccountBankId?: string;
@@ -50,7 +50,6 @@ function formatSignatureValue(val: unknown): string {
   return String(val);
 }
 
-// Verify PayOS webhook signature using HMAC-SHA256 and constant-time comparison
 function verifyWebhookSignature(webhookData: WebhookRequestData): boolean {
   try {
     const checksumKey = process.env.PAYOS_CHECKSUM_KEY;
@@ -136,7 +135,10 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         );
       }
 
-      const invoice = await Invoice.findOne({ orderCode: orderCodeNum }).lean<{ userId?: string; status?: string }>();
+      const invoice = await Invoice.findOne({ orderCode: orderCodeNum }).lean<{
+        userId?: string;
+        status?: string;
+      }>();
       if (!invoice) {
         return NextResponse.json(
           { success: false, error: 'Invoice not found' },
@@ -158,13 +160,20 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         });
       }
 
+      if (invoice.status === 'failed' || invoice.status === 'expired') {
+        return NextResponse.json({
+          success: true,
+          data: invoice.status,
+        });
+      }
+
       if (isRedisEnabled && redis) {
         try {
           const cachedStatus = await redis.get<string>(`payment-status:${orderCodeNum}`);
-          if (cachedStatus === 'done') {
+          if (cachedStatus === 'done' || cachedStatus === 'failed' || cachedStatus === 'expired') {
             return NextResponse.json({
               success: true,
-              data: 'done',
+              data: cachedStatus,
             });
           }
         } catch (redisError) {
@@ -239,7 +248,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const isSignatureValid = verifyWebhookSignature(webhookData);
 
     if (!isSignatureValid) {
-      // Rate limit invalid signature attempts per IP to mitigate abuse without blocking legitimate PayOS bursts
       const clientIP = getClientIP(req);
       const limitKey = `webhook-invalid-${clientIP}`;
       const isAllowed = await webhookLimiter.isAllowed(limitKey);
@@ -266,7 +274,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     const existingInvoice =
       Number.isSafeInteger(orderCodeNum) && orderCodeNum > 0
-        ? await Invoice.findOne({ orderCode: orderCodeNum }).lean<{ amount: number; status?: string }>()
+        ? await Invoice.findOne({ orderCode: orderCodeNum }).lean<{
+            amount: number;
+            status?: string;
+            isReversed?: boolean;
+          }>()
         : null;
 
     // 3. Only treat as PayOS confirmation/test ping if it does NOT match any real invoice in DB
@@ -287,10 +299,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       }
     }
 
+    // Normalize empty reference to undefined so partial unique index never collides on ""
+    const cleanRef =
+      typeof webhookData.data?.reference === 'string' && webhookData.data.reference.trim()
+        ? webhookData.data.reference.trim()
+        : undefined;
+
     // 4. Deduplicate webhook by reference
-    if (webhookData.data?.reference) {
+    if (cleanRef) {
       const duplicateWebhook = await Webhook.findOne({
-        'data.reference': webhookData.data.reference,
+        'data.reference': cleanRef,
       }).lean();
 
       if (duplicateWebhook) {
@@ -304,11 +322,19 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // 5. Persist webhook log (handle unique index race gracefully)
     let savedWebhook;
     try {
+      const webhookPayloadData = {
+        ...webhookData.data,
+        ...(cleanRef ? { reference: cleanRef } : {}),
+      };
+      if (!cleanRef) {
+        delete webhookPayloadData.reference;
+      }
+
       const webhookDoc = new Webhook({
         code: webhookData.code || '00',
         desc: webhookData.desc || 'success',
         success: webhookData.success !== undefined ? webhookData.success : true,
-        data: webhookData.data,
+        data: webhookPayloadData,
         signature: webhookData.signature,
         isSignatureValid: true,
       });
@@ -329,80 +355,100 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
     if (isPaymentSuccessful && existingInvoice) {
       try {
+        // Guard against crediting a manually reversed/clawed-back invoice
+        if (existingInvoice.isReversed) {
+          console.warn(`[Webhook] Invoice ${orderCodeNum} was reversed by admin; ignoring webhook.`);
+          return NextResponse.json({
+            success: true,
+            message: 'Invoice was reversed by admin',
+          });
+        }
+
         // Verify paid amount matches invoice amount
         if (webhookData.data.amount !== existingInvoice.amount) {
           console.error(
             `[Webhook] Paid amount mismatch for orderCode ${orderCodeNum}: paid=${webhookData.data.amount}, expected=${existingInvoice.amount}`
           );
 
+          // Record actualAmountPaid without flipping 'pending' to 'failed' so top-up transfer or Admin manual adjustment can resolve cleanly
           await Invoice.findOneAndUpdate(
-            { orderCode: orderCodeNum, status: 'pending' },
-            { $set: { status: 'failed' } }
+            { orderCode: orderCodeNum, status: { $in: ['pending', 'expired'] } },
+            { $inc: { actualAmountPaid: Number(webhookData.data.amount) || 0 } }
           );
 
+          // Mark webhook as 'mismatch' and unset expiresAt so forensic proof is preserved permanently!
           await Webhook.findByIdAndUpdate(savedWebhook._id, {
-            $set: { status: 'expired', updatedAt: new Date() },
+            $set: { status: 'mismatch', updatedAt: new Date() },
+            $unset: { expiresAt: 1 },
           });
 
           (async () => {
             await sendTelegramAlert(
-              `<b>⚠️ Cảnh báo lệch số tiền nạp PayOS</b>\n` +
+              `<b>⚠️ Cảnh báo lệch số tiền nạp PayOS (Cần kiểm tra)</b>\n` +
                 `• <b>Mã hóa đơn:</b> <code>${orderCodeNum}</code>\n` +
                 `• <b>Số tiền hóa đơn:</b> ${existingInvoice.amount.toLocaleString('vi-VN')} VNĐ\n` +
                 `• <b>Số tiền thực chuyển:</b> ${Number(webhookData.data.amount || 0).toLocaleString('vi-VN')} VNĐ\n` +
-                `• <b>Mã tham chiếu:</b> <code>${webhookData.data.reference || 'N/A'}</code>`
+                `• <b>Mã tham chiếu:</b> <code>${escapeHtml(cleanRef || 'N/A')}</code>\n` +
+                `<i>Hệ thống đã giữ nguyên bằng chứng Webhook và chưa tự cộng tiền.</i>`
             );
           })();
 
           return NextResponse.json({
-            success: false,
-            message: 'Payment amount mismatch recorded',
+            success: true,
+            message: 'Payment amount mismatch recorded for review',
           });
         }
 
-        // ATOMIC UPDATE: Transition invoice from 'pending' -> 'completed' once and only once
+        // ATOMIC UPDATE: Allow both 'pending' AND late-settled 'expired' invoices (not reversed) to complete once and only once
+        const previousStatus = existingInvoice.status || 'pending';
         const updatedInvoice = await Invoice.findOneAndUpdate(
           {
             orderCode: orderCodeNum,
-            status: 'pending',
+            status: { $in: ['pending', 'expired'] },
+            isReversed: { $ne: true },
             amount: webhookData.data.amount,
           },
           {
-            $set: { status: 'completed', paymentDate: new Date() },
+            $set: {
+              status: 'completed',
+              paymentDate: new Date(),
+              actualAmountPaid: webhookData.data.amount,
+            },
             $unset: { expiresAt: 1 },
           },
           { new: true }
         );
 
         if (updatedInvoice) {
-          // ATOMIC CREDIT: Increment user balance atomically
-          const updatedUser = await User.findByIdAndUpdate(
-            updatedInvoice.userId,
-            { $inc: { balance: updatedInvoice.totalAmount } },
-            { new: true }
-          );
+          let updatedUser;
+          try {
+            updatedUser = await User.findByIdAndUpdate(
+              updatedInvoice.userId,
+              { $inc: { balance: updatedInvoice.totalAmount } },
+              { new: true }
+            );
+          } catch (creditErr) {
+            // Rollback invoice status so PayOS retry or Cron reconcile can safely credit later
+            await Invoice.findByIdAndUpdate(updatedInvoice._id, {
+              $set: { status: previousStatus },
+              $unset: { paymentDate: 1 },
+            });
+            throw creditErr;
+          }
 
           if (updatedUser) {
             const balanceAfter = updatedUser.balance;
             const balanceBefore = balanceAfter - updatedInvoice.totalAmount;
 
-            // Update bonus tier if not manually set by admin
-            if (!updatedUser.bonusPercentage || updatedUser.bonusPercentage === 0) {
-              const computedBonus = calculateBonusPercentage(updatedInvoice.amount);
-              if (computedBonus > 0) {
-                await User.findByIdAndUpdate(updatedUser._id, {
-                  $set: { bonusPercentage: computedBonus },
-                });
-              }
-            }
-
-            // Record Transaction in Ledger
+            // Record Transaction in Ledger (NOTE: DO NOT mutate user.bonusPercentage here — tier bonus is per-deposit only)
             await Transaction.create({
               userId: updatedUser._id,
               type: 'deposit',
               amount: updatedInvoice.totalAmount,
               status: 'completed',
               method: 'payos',
+              relatedOrderId: updatedInvoice._id,
+              relatedModel: 'Invoice',
               description: `Nạp tiền tự động PayOS #${updatedInvoice.orderCode} (Gốc: ${updatedInvoice.amount.toLocaleString('vi-VN')}đ, Thưởng: ${updatedInvoice.bonus.toLocaleString('vi-VN')}đ)`,
               balanceBefore,
               balanceAfter,
@@ -423,10 +469,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
               status: 'success',
             });
 
+            const safeUserStr = escapeHtml(`${updatedUser.fullName} (${updatedUser.email})`);
             (async () => {
               const telegramMessage =
                 `<b>✅ Nạp tiền thành công (Tự động)</b>\n` +
-                `• <b>Người dùng:</b> ${updatedUser.fullName} (${updatedUser.email})\n` +
+                `• <b>Người dùng:</b> ${safeUserStr}\n` +
                 `• <b>Mã hóa đơn:</b> <code>${updatedInvoice.orderCode}</code>\n` +
                 `• <b>Số tiền nạp:</b> ${updatedInvoice.amount.toLocaleString('vi-VN')} VNĐ\n` +
                 `• <b>Tiền thưởng:</b> ${updatedInvoice.bonus.toLocaleString('vi-VN')} VNĐ\n` +
@@ -434,6 +481,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
               await sendTelegramAlert(telegramMessage);
             })();
           } else {
+            // Rollback invoice status if user was not found
+            await Invoice.findByIdAndUpdate(updatedInvoice._id, {
+              $set: { status: previousStatus },
+              $unset: { paymentDate: 1 },
+            });
             console.error(`[Webhook] User not found for invoice: ${updatedInvoice.userId}`);
           }
 

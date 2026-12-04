@@ -1,14 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Category from '@/lib/models/Category';
 
-// GET /api/categories/[id] - Lấy chi tiết category
+// GET /api/categories/[id] - Lấy chi tiết category đang hoạt động
 export async function GET(
-  request: NextRequest,
+  _request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   try {
     const params = await context.params;
+    if (!mongoose.Types.ObjectId.isValid(params.id)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid category ID' },
+        { status: 400 }
+      );
+    }
+
     const conn = await connectDB();
     if (!conn) {
       return NextResponse.json(
@@ -17,7 +25,7 @@ export async function GET(
       );
     }
 
-    const category = await Category.findById(params.id);
+    const category = await Category.findOne({ _id: params.id, status: 'active' }).lean();
     if (!category) {
       return NextResponse.json(
         { success: false, error: 'Category not found' },
