@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ChevronDownIcon, ChevronUpIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
+import { ChevronDown, Search, HelpCircle, MessageSquare } from "lucide-react";
+import { Input } from "@/app/components/ui/input";
+import { Button } from "@/app/components/ui/button";
+import { EmptyState } from "@/app/components/ui/empty-state";
 
 const FAQ_CATEGORY_LABELS: Record<string, string> = {
   general: "Câu hỏi chung",
@@ -56,96 +59,107 @@ export default function FAQClient({ initialFaqData }: FAQClientProps) {
     return acc;
   }, {} as FAQData);
 
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-slate-900 dark:to-slate-800 py-12 px-4">
-      <div className="max-w-4xl mx-auto">
-        {/* Header */}
-        <div className="text-center mb-12">
-          <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-4">
-            Câu hỏi thường gặp
-          </h1>
-          <p className="text-lg text-gray-600 dark:text-gray-400 mb-8">
-            Tìm hiểu thêm về dịch vụ của chúng tôi
-          </p>
+  const categoryKeys = Object.keys(filteredFaqData);
 
-          {/* Search */}
-          <div className="relative max-w-md mx-auto">
-            <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Tìm kiếm câu hỏi..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+      {/* Header & Search */}
+      <div className="flex flex-col gap-4 rounded-xl border border-[#E2E8F0] bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-lg font-bold text-[#0F172A]">Câu hỏi thường gặp (FAQ)</h1>
+          <p className="mt-0.5 text-xs text-[#475569]">
+            Giải đáp nhanh về nạp ví, xuất tài khoản, thời gian xử lý đơn và bảo hành.
+          </p>
         </div>
 
-        {/* FAQ Content */}
-        {Object.keys(filteredFaqData).length === 0 ? (
-          <div className="text-center py-12">
-            <p className="text-gray-500 dark:text-gray-400">
-              {searchQuery ? "Không tìm thấy câu hỏi phù hợp" : "Chưa có câu hỏi nào"}
-            </p>
-          </div>
-        ) : (
-          Object.keys(filteredFaqData).map((category) => (
-            <div key={category} className="mb-8">
-              <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-6">
+        <div className="relative w-full sm:w-72">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#94A3B8]"
+            strokeWidth={1.75}
+          />
+          <Input
+            type="text"
+            placeholder="Tìm câu hỏi..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+      </div>
+
+      {/* FAQ Accordion Groups */}
+      {categoryKeys.length === 0 ? (
+        <EmptyState
+          icon={HelpCircle}
+          title={searchQuery ? "Không tìm thấy câu hỏi phù hợp" : "Chưa có mục hỏi đáp nào"}
+          description="Bạn có thể thử từ khóa khác hoặc gửi phiếu yêu cầu hỗ trợ trực tiếp."
+          action={
+            searchQuery ? (
+              <Button variant="outline" onClick={() => setSearchQuery("")}>
+                Xóa từ khóa tìm kiếm
+              </Button>
+            ) : (
+              <Button asChild>
+                <Link href="/contact">Gửi phiếu hỗ trợ</Link>
+              </Button>
+            )
+          }
+        />
+      ) : (
+        <div className="space-y-6">
+          {categoryKeys.map((category) => (
+            <section key={category} className="space-y-2.5">
+              <h2 className="text-sm font-bold text-[#0F172A]">
                 {FAQ_CATEGORY_LABELS[category.toLowerCase()] || category}
               </h2>
 
-              <div className="space-y-4">
-                {filteredFaqData[category].map((item) => (
-                  <div
-                    key={item.id}
-                    className="bg-white dark:bg-slate-800 rounded-lg shadow-sm border border-gray-200 dark:border-slate-700 overflow-hidden"
-                  >
-                    <button
-                      onClick={() => toggleExpanded(item.id)}
-                      className="w-full px-6 py-4 text-left flex items-center justify-between hover:bg-gray-50 dark:hover:bg-slate-700/50 transition-colors"
-                    >
-                      <span className="text-gray-900 dark:text-gray-100 font-medium">
-                        {item.question}
-                      </span>
-                      {expandedItems.has(item.id) ? (
-                        <ChevronUpIcon className="w-5 h-5 text-gray-500" />
-                      ) : (
-                        <ChevronDownIcon className="w-5 h-5 text-gray-500" />
-                      )}
-                    </button>
+              <div className="divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
+                {filteredFaqData[category].map((item) => {
+                  const isOpen = expandedItems.has(item.id);
+                  return (
+                    <div key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(item.id)}
+                        className="flex w-full items-center justify-between gap-4 px-5 py-3.5 text-left hover:bg-[#F8FAFC] transition-colors"
+                      >
+                        <span className="text-sm font-medium text-[#0F172A]">{item.question}</span>
+                        <ChevronDown
+                          className={`h-4 w-4 shrink-0 text-[#475569] transition-transform duration-150 ${
+                            isOpen ? "rotate-180" : ""
+                          }`}
+                          strokeWidth={1.75}
+                        />
+                      </button>
 
-                    {expandedItems.has(item.id) && (
-                      <div className="px-6 pb-4">
-                        <div className="border-t border-gray-200 dark:border-slate-700 pt-4">
-                          <p className="text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-line">
-                            {item.answer}
-                          </p>
+                      {isOpen && (
+                        <div className="border-t border-[#E2E8F0] bg-[#F8FAFC] px-5 py-3.5 text-xs text-[#475569] leading-relaxed whitespace-pre-line">
+                          {item.answer}
                         </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-            </div>
-          ))
-        )}
+            </section>
+          ))}
+        </div>
+      )}
 
-        {/* Contact Info */}
-        <div className="mt-12 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-6 text-center">
-          <h3 className="text-lg font-semibold text-blue-900 dark:text-blue-100 mb-2">
-            Vẫn cần hỗ trợ?
-          </h3>
-          <p className="text-blue-800 dark:text-blue-300 mb-4">
-            Nếu bạn không tìm thấy câu trả lời cho câu hỏi của mình, hãy liên hệ với chúng tôi.
+      {/* Support Footer Strip */}
+      <div className="flex flex-col gap-3 rounded-xl border border-[#E2E8F0] bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h3 className="text-sm font-bold text-[#0F172A]">Chưa tìm thấy câu trả lời?</h3>
+          <p className="mt-0.5 text-xs text-[#475569]">
+            Gửi yêu cầu trực tiếp để đội ngũ vận hành kiểm tra và phản hồi cho bạn.
           </p>
-          <Link
-            href="/contact"
-            className="inline-block px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium transition"
-          >
+        </div>
+        <Button asChild size="sm">
+          <Link href="/contact">
+            <MessageSquare className="h-3.5 w-3.5" strokeWidth={1.75} />
             Liên hệ hỗ trợ
           </Link>
-        </div>
+        </Button>
       </div>
     </div>
   );

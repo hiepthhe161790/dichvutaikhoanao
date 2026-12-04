@@ -1,11 +1,15 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { ChevronLeftIcon, ClipboardIcon } from "@heroicons/react/24/outline";
+import { ArrowLeft, Copy, ExternalLink, AlertCircle, PackageSearch } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
 import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
+import { Badge } from "@/app/components/ui/badge";
+import { Button } from "@/app/components/ui/button";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
 
 interface ServiceOrderDetail {
   _id: string;
@@ -38,31 +42,16 @@ interface ServiceOrderDetail {
   failureReason?: string;
 }
 
-const statusConfig: Record<string, { label: string; color: string }> = {
-  pending: { 
-    label: "Chờ xử lý", 
-    color: "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/20 dark:text-yellow-400"
-  },
-  processing: { 
-    label: "Đang xử lý", 
-    color: "bg-blue-100 text-blue-800 dark:bg-blue-900/20 dark:text-blue-400"
-  },
-  completed: { 
-    label: "Hoàn thành", 
-    color: "bg-green-100 text-green-800 dark:bg-green-900/20 dark:text-green-400"
-  },
-  cancelled: { 
-    label: "Đã hủy", 
-    color: "bg-gray-100 text-gray-800 dark:bg-gray-900/20 dark:text-gray-400"
-  },
-  failed: { 
-    label: "Thất bại", 
-    color: "bg-red-100 text-red-800 dark:bg-red-900/20 dark:text-red-400"
-  },
-  refunded: { 
-    label: "Đã hoàn tiền", 
-    color: "bg-purple-100 text-purple-800 dark:bg-purple-900/20 dark:text-purple-400"
-  },
+const statusConfig: Record<
+  string,
+  { label: string; variant: "warning" | "info" | "success" | "secondary" | "destructive" }
+> = {
+  pending: { label: "Chờ xử lý", variant: "warning" },
+  processing: { label: "Đang xử lý", variant: "info" },
+  completed: { label: "Hoàn thành", variant: "success" },
+  cancelled: { label: "Đã hủy", variant: "secondary" },
+  failed: { label: "Thất bại", variant: "destructive" },
+  refunded: { label: "Đã hoàn tiền", variant: "secondary" },
 };
 
 const platformLabels: Record<string, string> = {
@@ -80,25 +69,26 @@ export default function ServiceOrderDetailPage() {
 
   const [order, setOrder] = useState<ServiceOrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     const fetchOrderDetail = async () => {
       try {
         setLoading(true);
+        setErrorMsg(null);
         const response = await fetch(`/api/service-orders/${orderId}`);
-        
+
         if (!response.ok) {
           const errorData = await response.json();
-          throw new Error(errorData.error || "Không thể tải dữ liệu");
+          throw new Error(errorData.error || "Không thể tải dữ liệu đơn dịch vụ");
         }
 
         const result = await response.json();
         setOrder(result.data);
       } catch (error) {
-        console.error("Error fetching order:", error);
-        toast.error("Lỗi", {
-          description: error instanceof Error ? error.message : "Không thể tải thông tin đơn hàng",
-        });
+        const message = error instanceof Error ? error.message : "Không thể tải thông tin đơn hàng";
+        setErrorMsg(message);
+        toast.error(message);
       } finally {
         setLoading(false);
       }
@@ -109,11 +99,9 @@ export default function ServiceOrderDetailPage() {
     }
   }, [orderId]);
 
-  const copyToClipboard = (text: string) => {
+  const copyToClipboard = (text: string, label = "dữ liệu") => {
     navigator.clipboard.writeText(text);
-    toast.success("Đã sao chép!", {
-      description: "Dữ liệu đã được sao chép vào clipboard",
-    });
+    toast.success(`Đã sao chép ${label}`);
   };
 
   const formatDate = (dateString: string) => {
@@ -128,251 +116,252 @@ export default function ServiceOrderDetailPage() {
 
   if (loading) {
     return (
-      <div className="p-4 lg:p-6 space-y-6 max-w-7xl mx-auto">
-        <div className="text-center py-12">
-          <p className="text-gray-600 dark:text-gray-400">Đang tải dữ liệu...</p>
+      <ProtectedRoute>
+        <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8 space-y-4">
+          <Skeleton className="h-8 w-48" />
+          <Skeleton className="h-24 w-full" />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <Skeleton className="h-48 lg:col-span-2" />
+            <Skeleton className="h-48" />
+          </div>
         </div>
-      </div>
+      </ProtectedRoute>
     );
   }
 
   if (!order) {
     return (
-      <div className="p-4 lg:p-6 space-y-6 max-w-7xl mx-auto">
-        <div className="text-center py-12">
-          <p className="text-red-600 dark:text-red-400">Không tìm thấy đơn hàng</p>
+      <ProtectedRoute>
+        <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8">
+          <EmptyState
+            icon={PackageSearch}
+            title="Không tìm thấy đơn dịch vụ"
+            description={errorMsg || "Mã đơn dịch vụ không tồn tại hoặc bạn không có quyền truy cập."}
+            action={
+              <Button asChild variant="outline">
+                <Link href="/order?view=list">Quay lại danh sách đơn</Link>
+              </Button>
+            }
+          />
         </div>
-      </div>
+      </ProtectedRoute>
     );
   }
 
   const totalQuantity = order.productLinks.reduce((sum, link) => sum + link.quantity, 0);
   const currentStatus = statusConfig[order.status] || statusConfig.pending;
+  const shortCode = `#${orderId.slice(-8).toUpperCase()}`;
 
   return (
     <ProtectedRoute>
-    <div className="p-4 lg:p-6 space-y-6 max-w-7xl mx-auto">
-      {/* Breadcrumb */}
-      <Link
-        href="/order?view=list"
-        className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors"
-      >
-        <ChevronLeftIcon className="w-4 h-4" />
-        Quay lại danh sách đơn
-      </Link>
+      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 lg:px-8 space-y-5">
+        {/* Back Link */}
+        <div>
+          <Link
+            href="/order?view=list"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#475569] hover:text-[#0F172A] transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Quay lại danh sách đơn dịch vụ
+          </Link>
+        </div>
 
-      {/* Header */}
-      <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-slate-900 dark:to-slate-800 rounded-xl border border-blue-200 dark:border-slate-700 p-6 shadow-sm">
-        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+        {/* Header Card */}
+        <div className="flex flex-col gap-3 rounded-xl border border-[#E2E8F0] bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-              Chi tiết đơn dịch vụ
-            </h1>
-            <p className="text-sm text-gray-600 dark:text-gray-400 font-mono">
-              #{orderId.slice(-8).toUpperCase()}
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-bold text-[#0F172A]">Chi tiết đơn dịch vụ</h1>
+              <button
+                type="button"
+                onClick={() => copyToClipboard(orderId, "mã đơn")}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 font-mono text-xs font-semibold text-[#0F172A] hover:border-[#059669]"
+              >
+                {shortCode}
+                <Copy className="h-3 w-3 text-[#475569]" strokeWidth={1.75} />
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-[#475569] font-mono tabular-nums">
+              Tạo lúc: {formatDate(order.createdAt)}
             </p>
           </div>
-          <span className={`px-4 py-2 rounded-full text-sm font-semibold shadow-sm ${currentStatus.color}`}>
-            {currentStatus.label}
-          </span>
-        </div>
-      </div>
 
-      {/* Order Info */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* General Info */}
-        <div className="lg:col-span-2 bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-700 p-6 shadow-sm hover:shadow-md transition-shadow">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-5 flex items-center gap-2">
-            <div className="w-1 h-5 bg-blue-600 rounded-full"></div>
-            Thông tin dịch vụ
-          </h2>
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-3 bg-gray-50 dark:bg-slate-800 rounded-lg">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Nền tảng</p>
-              <p className="font-semibold text-gray-900 dark:text-white">
-                {platformLabels[order.platform] || order.platform}
-              </p>
+          <Badge variant={currentStatus.variant} className="self-start sm:self-center">
+            {currentStatus.label}
+          </Badge>
+        </div>
+
+        {/* Failure Alert */}
+        {order.status === "failed" && order.failureReason && (
+          <div className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4">
+            <AlertCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+            <div>
+              <p className="text-xs font-semibold text-red-800">Lý do thất bại</p>
+              <p className="mt-0.5 text-xs text-red-700 leading-relaxed">{order.failureReason}</p>
             </div>
-            <div className="p-3 bg-gray-50 dark:bg-slate-800 rounded-lg">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Loại dịch vụ</p>
-              <p className="font-semibold text-gray-900 dark:text-white">
-                {order.serviceType}
-              </p>
+          </div>
+        )}
+
+        {/* Service & Payment Grid */}
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <div className="lg:col-span-2 rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-4">
+            <h2 className="text-sm font-bold text-[#0F172A] border-b border-[#E2E8F0] pb-3">
+              Cấu hình gói dịch vụ
+            </h2>
+
+            <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+              <div className="rounded-lg bg-[#F8FAFC] p-3">
+                <dt className="text-[#475569]">Nền tảng</dt>
+                <dd className="mt-1 font-semibold text-[#0F172A]">
+                  {platformLabels[order.platform] || order.platform}
+                </dd>
+              </div>
+              <div className="rounded-lg bg-[#F8FAFC] p-3">
+                <dt className="text-[#475569]">Loại dịch vụ</dt>
+                <dd className="mt-1 font-semibold text-[#0F172A]">{order.serviceType}</dd>
+              </div>
+              <div className="rounded-lg bg-[#F8FAFC] p-3">
+                <dt className="text-[#475569]">Máy chủ</dt>
+                <dd className="mt-1 font-semibold text-[#0F172A]">{order.serverName}</dd>
+              </div>
+              <div className="rounded-lg bg-[#F8FAFC] p-3">
+                <dt className="text-[#475569]">Chất lượng</dt>
+                <dd className="mt-1 font-semibold text-[#0F172A]">{order.quality}</dd>
+              </div>
+              {order.region && (
+                <div className="rounded-lg bg-[#F8FAFC] p-3">
+                  <dt className="text-[#475569]">Khu vực</dt>
+                  <dd className="mt-1 font-semibold text-[#0F172A]">{order.region}</dd>
+                </div>
+              )}
+              <div className="rounded-lg bg-[#F8FAFC] p-3">
+                <dt className="text-[#475569]">Thời gian dự kiến</dt>
+                <dd className="mt-1 font-semibold text-[#0F172A]">{order.estimatedTime}</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-4">
+            <h2 className="text-sm font-bold text-[#0F172A] border-b border-[#E2E8F0] pb-3">
+              Đối soát thanh toán
+            </h2>
+
+            <div className="space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[#475569]">Số lượng link</span>
+                <span className="font-mono font-semibold text-[#0F172A] tabular-nums">
+                  {order.productLinks.length} link
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#475569]">Tổng đơn vị đặt</span>
+                <span className="font-mono font-semibold text-[#0F172A] tabular-nums">
+                  {totalQuantity.toLocaleString("vi-VN")}
+                </span>
+              </div>
+              <div className="flex items-baseline justify-between border-t border-[#E2E8F0] pt-3">
+                <span className="text-sm font-semibold text-[#0F172A]">Tổng thanh toán</span>
+                <span className="font-mono text-xl font-bold text-[#059669] tabular-nums">
+                  {order.totalPrice.toLocaleString("vi-VN")}đ
+                </span>
+              </div>
             </div>
-            <div className="p-3 bg-gray-50 dark:bg-slate-800 rounded-lg">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Máy chủ</p>
-              <p className="font-semibold text-gray-900 dark:text-white">
-                {order.serverName}
-              </p>
-            </div>
-            <div className="p-3 bg-gray-50 dark:bg-slate-800 rounded-lg">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Chất lượng</p>
-              <p className="font-semibold text-gray-900 dark:text-white">
-                {order.quality}
-              </p>
-            </div>
-            {order.region && (
-              <div className="p-3 bg-gray-50 dark:bg-slate-800 rounded-lg">
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Khu vực</p>
-                <p className="font-semibold text-gray-900 dark:text-white">
-                  {order.region}
+          </div>
+        </div>
+
+        {/* Links List */}
+        <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-3">
+          <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+            <h2 className="text-sm font-bold text-[#0F172A]">
+              Danh sách đường dẫn ({order.productLinks.length})
+            </h2>
+          </div>
+
+          <div className="divide-y divide-[#E2E8F0]">
+            {order.productLinks.map((link, index) => (
+              <div
+                key={index}
+                className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-[#475569] tabular-nums">
+                      #{index + 1}
+                    </span>
+                    <Badge variant="success" className="font-mono tabular-nums">
+                      {link.quantity.toLocaleString("vi-VN")} đơn vị
+                    </Badge>
+                  </div>
+                  <p className="truncate font-mono text-xs text-[#0F172A]">{link.url}</p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <Button
+                    variant="outline"
+                    size="xs"
+                    onClick={() => copyToClipboard(link.url, "đường dẫn")}
+                  >
+                    <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    Sao chép
+                  </Button>
+                  <Button asChild variant="ghost" size="xs">
+                    <a href={link.url} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      Mở
+                    </a>
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Shipping & Note */}
+        {(order.shippingInfo || order.note) && (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            {order.shippingInfo && (
+              <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-3">
+                <h2 className="text-sm font-bold text-[#0F172A] border-b border-[#E2E8F0] pb-3">
+                  Địa chỉ nhận hàng
+                </h2>
+                <div className="space-y-2 text-xs">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[#475569]">Người nhận</span>
+                    <span className="font-semibold text-[#0F172A]">
+                      {order.shippingInfo.fullName}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[#475569]">Điện thoại</span>
+                    <span className="font-mono font-semibold text-[#0F172A] tabular-nums">
+                      {order.shippingInfo.phoneNumber}
+                    </span>
+                  </div>
+                  <div className="pt-1 border-t border-[#E2E8F0]">
+                    <span className="text-[#475569] block mb-1">Địa chỉ chi tiết</span>
+                    <p className="font-medium text-[#0F172A] leading-relaxed">
+                      {order.shippingInfo.address}
+                      {order.shippingInfo.ward && `, ${order.shippingInfo.ward}`}
+                      {order.shippingInfo.district && `, ${order.shippingInfo.district}`}
+                      {`, ${order.shippingInfo.province}`}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {order.note && (
+              <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-3">
+                <h2 className="text-sm font-bold text-[#0F172A] border-b border-[#E2E8F0] pb-3">
+                  Ghi chú đơn hàng
+                </h2>
+                <p className="text-xs text-[#475569] leading-relaxed whitespace-pre-wrap">
+                  {order.note}
                 </p>
               </div>
             )}
-            <div className="p-3 bg-gray-50 dark:bg-slate-800 rounded-lg">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Thời gian xử lý</p>
-              <p className="font-semibold text-gray-900 dark:text-white">
-                {order.estimatedTime}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Payment Info */}
-        <div className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-700 p-6 shadow-sm hover:shadow-md transition-shadow">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-5 flex items-center gap-2">
-            <div className="w-1 h-5 bg-green-600 rounded-full"></div>
-            Thanh toán
-          </h2>
-          
-          <div className="space-y-4">
-            <div className="p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg border border-blue-200 dark:border-blue-800">
-              <p className="text-xs text-blue-600 dark:text-blue-400 mb-1">Tổng số lượng</p>
-              <p className="text-2xl font-bold text-blue-700 dark:text-blue-300">
-                {totalQuantity.toLocaleString("vi-VN")}
-              </p>
-            </div>
-            <div className="p-3 bg-gray-50 dark:bg-slate-800 rounded-lg">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Số lượng link</p>
-              <p className="font-semibold text-gray-900 dark:text-white">
-                {order.productLinks.length} link
-              </p>
-            </div>
-            <div className="p-4 bg-gradient-to-br from-red-50 to-orange-50 dark:from-red-900/20 dark:to-orange-900/20 rounded-lg border border-red-200 dark:border-red-800">
-              <p className="text-xs text-red-600 dark:text-red-400 mb-2">Tổng thanh toán</p>
-              <p className="text-3xl font-bold text-red-600 dark:text-red-500">
-                {order.totalPrice.toLocaleString("vi-VN")}đ
-              </p>
-            </div>
-            <div className="pt-3 border-t border-gray-200 dark:border-slate-700">
-              <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Ngày tạo</p>
-              <p className="text-sm font-medium text-gray-900 dark:text-white">
-                {formatDate(order.createdAt)}
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Product Links */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-700 p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-5 flex items-center gap-2">
-          <div className="w-1 h-5 bg-purple-600 rounded-full"></div>
-          Danh sách link sản phẩm
-          <span className="ml-auto text-sm font-normal text-gray-500 dark:text-gray-400">
-            ({order.productLinks.length} link)
-          </span>
-        </h2>
-        
-        <div className="space-y-3">
-          {order.productLinks.map((link, index) => (
-            <div 
-              key={index}
-              className="group flex items-center justify-between p-4 bg-gradient-to-r from-gray-50 to-blue-50 dark:from-slate-800 dark:to-slate-700 rounded-lg border border-gray-200 dark:border-slate-600 hover:border-blue-300 dark:hover:border-blue-700 transition-all"
-            >
-              <div className="flex-1 min-w-0 mr-4">
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="px-2 py-1 bg-blue-600 text-white text-xs font-semibold rounded">
-                    #{index + 1}
-                  </span>
-                  <span className="px-3 py-1 bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 text-xs font-semibold rounded-full">
-                    {link.quantity.toLocaleString("vi-VN")} đơn vị
-                  </span>
-                </div>
-                <p className="text-sm text-gray-700 dark:text-gray-300 truncate font-mono">
-                  {link.url}
-                </p>
-              </div>
-              <button
-                onClick={() => copyToClipboard(link.url)}
-                className="flex-shrink-0 p-2.5 text-blue-600 hover:text-white hover:bg-blue-600 dark:text-blue-400 dark:hover:bg-blue-600 rounded-lg transition-all shadow-sm hover:shadow-md"
-                title="Sao chép link"
-              >
-                <ClipboardIcon className="w-5 h-5" />
-              </button>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Additional Info Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Shipping Info - Only for buff orders */}
-        {order.shippingInfo && (
-          <div className="bg-white dark:bg-slate-900 rounded-xl border border-gray-200 dark:border-slate-700 p-6 shadow-sm">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-5 flex items-center gap-2">
-              <div className="w-1 h-5 bg-orange-600 rounded-full"></div>
-              Thông tin giao hàng
-            </h2>
-            
-            <div className="space-y-3">
-              <div className="p-3 bg-gray-50 dark:bg-slate-800 rounded-lg">
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Họ và tên</p>
-                <p className="font-semibold text-gray-900 dark:text-white">
-                  {order.shippingInfo.fullName}
-                </p>
-              </div>
-              <div className="p-3 bg-gray-50 dark:bg-slate-800 rounded-lg">
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Số điện thoại</p>
-                <p className="font-semibold text-gray-900 dark:text-white">
-                  {order.shippingInfo.phoneNumber}
-                </p>
-              </div>
-              <div className="p-3 bg-gray-50 dark:bg-slate-800 rounded-lg">
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">Địa chỉ</p>
-                <p className="font-semibold text-gray-900 dark:text-white">
-                  {order.shippingInfo.address}
-                  {order.shippingInfo.ward && `, ${order.shippingInfo.ward}`}
-                  {order.shippingInfo.district && `, ${order.shippingInfo.district}`}
-                  , {order.shippingInfo.province}
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Note */}
-        {order.note && (
-          <div className="bg-gradient-to-br from-blue-50 to-cyan-50 dark:from-blue-900/20 dark:to-cyan-900/20 rounded-xl border border-blue-200 dark:border-blue-800 p-6 shadow-sm">
-            <h2 className="text-lg font-semibold text-blue-900 dark:text-blue-300 mb-3 flex items-center gap-2">
-              <div className="w-1 h-5 bg-cyan-600 rounded-full"></div>
-              Ghi chú
-            </h2>
-            <p className="text-sm text-blue-800 dark:text-blue-400 leading-relaxed">
-              {order.note}
-            </p>
           </div>
         )}
       </div>
-
-      {/* Failure Reason - Full width alert */}
-      {order.status === 'failed' && order.failureReason && (
-        <div className="bg-gradient-to-r from-red-50 to-pink-50 dark:from-red-900/20 dark:to-pink-900/20 border-l-4 border-red-500 rounded-lg p-5 shadow-sm">
-          <div className="flex items-start gap-3">
-            <div className="flex-shrink-0 w-8 h-8 bg-red-500 rounded-full flex items-center justify-center">
-              <span className="text-white font-bold text-sm">!</span>
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-red-900 dark:text-red-300 mb-1">Lý do thất bại</p>
-              <p className="text-sm text-red-800 dark:text-red-400 leading-relaxed">
-                {order.failureReason}
-              </p>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
     </ProtectedRoute>
   );
 }

@@ -2,16 +2,18 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { 
-  CodeBracketIcon, 
-  DocumentTextIcon, 
-  KeyIcon, 
-  ServerStackIcon, 
-  CheckCircleIcon,
-  DocumentDuplicateIcon,
-  ExclamationTriangleIcon
-} from "@heroicons/react/24/outline";
+import {
+  Code2,
+  FileText,
+  KeyRound,
+  Server,
+  CheckCircle2,
+  Copy,
+  AlertTriangle,
+} from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/app/components/ui/badge";
+import { Button } from "@/app/components/ui/button";
 
 export default function ApiDocsPage() {
   const [activeTab, setActiveTab] = useState("overview");
@@ -19,170 +21,177 @@ export default function ApiDocsPage() {
 
   const copyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text);
-    toast.success("Đã sao chép vào bộ nhớ tạm!");
+    toast.success("Đã sao chép mã nguồn");
   };
 
-  const CodeBlock = ({ code, language = "json" }: { code: string, language?: string }) => (
-    <div className="relative group mt-4 mb-6">
-      <div className="absolute right-2 top-2 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
-        <button 
+  const CodeBlock = ({ code }: { code: string; language?: string }) => (
+    <div className="relative mt-2.5 mb-5 rounded-xl border border-[#1E293B] bg-[#0F172A] overflow-hidden">
+      <div className="flex items-center justify-end border-b border-[#1E293B] px-3 py-1.5">
+        <button
+          type="button"
           onClick={() => copyToClipboard(code)}
-          className="p-2 bg-gray-800 text-gray-300 rounded-lg hover:text-white hover:bg-gray-700"
-          title="Sao chép mã"
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-[#CBD5E1] hover:bg-[#1E293B] hover:text-white transition-colors"
         >
-          <DocumentDuplicateIcon className="w-4 h-4" />
+          <Copy className="h-3 w-3" strokeWidth={1.75} />
+          Sao chép
         </button>
       </div>
-      <pre className="bg-gray-900 text-gray-100 p-4 rounded-xl overflow-x-auto text-sm font-mono border border-gray-800">
+      <pre className="p-4 overflow-x-auto text-xs font-mono text-[#F8FAFC] leading-relaxed">
         <code>{code}</code>
       </pre>
     </div>
   );
 
+  const navItems = [
+    { id: "overview", label: "Tổng quan", icon: FileText },
+    { id: "auth", label: "Xác thực API Key", icon: KeyRound },
+    { id: "endpoints", label: "Danh sách Endpoints", icon: Server },
+    { id: "examples", label: "Mã nguồn mẫu", icon: Code2 },
+  ];
+
   return (
-      <div className="min-h-screen bg-gray-50 dark:bg-slate-950 py-12">
-        <div className="max-w-7xl mx-auto px-4">
-          
-          <div className="flex flex-col md:flex-row gap-8">
-            {/* Sidebar Navigation */}
-            <div className="w-full md:w-64 shrink-0">
-              <div className="sticky top-24 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-200 dark:border-slate-800 p-4">
-                <h3 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-4 px-3">Tài liệu API</h3>
-                <nav className="space-y-1">
+    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8">
+      <div className="flex flex-col gap-6 md:flex-row items-start">
+        {/* Left Navigation */}
+        <aside className="w-full md:w-60 shrink-0 md:sticky md:top-20">
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 space-y-2">
+            <div className="px-2.5 py-1.5 border-b border-[#E2E8F0]">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-[#475569]">
+                Developer API v1
+              </h2>
+            </div>
+            <nav className="space-y-1">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
                   <button
-                    onClick={() => setActiveTab("overview")}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                      activeTab === "overview" 
-                        ? "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400" 
-                        : "text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-slate-800"
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
+                      active
+                        ? "bg-[#ECFDF5] text-[#059669] font-semibold"
+                        : "text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
                     }`}
                   >
-                    <DocumentTextIcon className="w-5 h-5" />
-                    Tổng quan
+                    <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+                    {item.label}
                   </button>
-                  <button
-                    onClick={() => setActiveTab("auth")}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                      activeTab === "auth" 
-                        ? "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400" 
-                        : "text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-slate-800"
-                    }`}
-                  >
-                    <KeyIcon className="w-5 h-5" />
-                    Xác thực (Auth)
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("endpoints")}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                      activeTab === "endpoints" 
-                        ? "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400" 
-                        : "text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-slate-800"
-                    }`}
-                  >
-                    <ServerStackIcon className="w-5 h-5" />
-                    Endpoints
-                  </button>
-                  <button
-                    onClick={() => setActiveTab("examples")}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
-                      activeTab === "examples" 
-                        ? "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400" 
-                        : "text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-slate-800"
-                    }`}
-                  >
-                    <CodeBracketIcon className="w-5 h-5" />
-                    Code mẫu
-                  </button>
-                </nav>
+                );
+              })}
+            </nav>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <div className="flex-1 min-w-0 rounded-xl border border-[#E2E8F0] bg-white p-6 sm:p-8">
+          {activeTab === "overview" && (
+            <div className="space-y-5">
+              <div>
+                <h1 className="text-xl font-bold text-[#0F172A]">Tài liệu kết nối Developer API</h1>
+                <p className="mt-1 text-sm text-[#475569] leading-relaxed">
+                  Tích hợp mua tài khoản tự động, kiểm tra tồn kho và đối soát trạng thái đơn hàng trực tiếp từ hệ thống đại lý của bạn.
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 space-y-2 text-xs text-[#065F46]">
+                <div className="flex items-center gap-2 font-semibold text-[#059669]">
+                  <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
+                  Thông tin cấu hình cơ bản
+                </div>
+                <ul className="list-disc pl-5 space-y-1">
+                  <li>
+                    Base URL:{" "}
+                    <code className="rounded bg-white px-1.5 py-0.5 font-mono text-[#0F172A]">
+                      {baseUrl}/api/v1
+                    </code>
+                  </li>
+                  <li>Định dạng dữ liệu: JSON chuẩn UTF-8.</li>
+                  <li>
+                    Khởi tạo hoặc đổi mới khóa kết nối tại trang{" "}
+                    <Link href="/profile" className="font-semibold underline">
+                      Hồ sơ cá nhân
+                    </Link>
+                    .
+                  </li>
+                </ul>
+              </div>
+
+              <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4 space-y-1.5 text-xs text-[#92400E]">
+                <div className="flex items-center gap-2 font-semibold text-[#B45309]">
+                  <AlertTriangle className="h-4 w-4" strokeWidth={1.75} />
+                  Cấu hình Connection Timeout bắt buộc
+                </div>
+                <p className="leading-relaxed">
+                  Các đơn mua từ nguồn kho liên kết ngoài có thể mất 3–8 giây xử lý đồng bộ. Vui lòng đặt{" "}
+                  <strong>HTTP Timeout tối thiểu 15–20 giây</strong> trên máy chủ đại lý để tránh ngắt kết nối sớm khi giao dịch đang hoàn tất.
+                </p>
+              </div>
+
+              <div>
+                <h3 className="text-sm font-bold text-[#0F172A]">Cấu trúc phản hồi tiêu chuẩn</h3>
+                <CodeBlock
+                  code={`{
+  "success": true,
+  "data": { ... },
+  "error": "Thông báo lỗi nếu success = false"
+}`}
+                />
               </div>
             </div>
+          )}
 
-            {/* Main Content Area */}
-            <div className="flex-1 bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-gray-200 dark:border-slate-800 p-8">
-              
-              {activeTab === "overview" && (
-                <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-                  <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-4">API Documentation</h1>
-                  <p className="text-gray-600 dark:text-gray-400 mb-6 text-lg">
-                    Hệ thống Developer API cho phép bạn đấu nối, tự động hóa việc lấy sản phẩm và dịch vụ từ hệ thống của chúng tôi một cách nhanh chóng và an toàn.
-                  </p>
-                  
-                  <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-xl p-4 mb-6">
-                    <h4 className="text-blue-800 dark:text-blue-400 font-bold mb-2 flex items-center gap-2">
-                      <CheckCircleIcon className="w-5 h-5" />
-                      Yêu cầu cơ bản
-                    </h4>
-                    <ul className="list-disc list-inside text-blue-700 dark:text-blue-300 text-sm space-y-2 ml-1">
-                      <li>Base URL: <code className="bg-blue-100 dark:bg-blue-900/40 px-1.5 py-0.5 rounded text-blue-800 dark:text-blue-200">{baseUrl}/api/v1</code></li>
-                      <li>Tất cả API đều trả về dữ liệu định dạng JSON.</li>
-                      <li>Bạn cần tạo API Key tại trang <Link href="/profile" className="underline font-bold">Hồ sơ cá nhân</Link> để bắt đầu.</li>
-                    </ul>
-                  </div>
+          {activeTab === "auth" && (
+            <div className="space-y-5">
+              <div>
+                <h1 className="text-xl font-bold text-[#0F172A]">Xác thực API Key</h1>
+                <p className="mt-1 text-sm text-[#475569]">
+                  Đính kèm khóa API vào HTTP Request Header theo 1 trong 2 chuẩn sau:
+                </p>
+              </div>
 
-                  <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900 rounded-xl p-4 mb-8">
-                    <h4 className="text-amber-800 dark:text-amber-400 font-bold mb-2 flex items-center gap-2">
-                      <ExclamationTriangleIcon className="w-5 h-5 text-amber-600 dark:text-amber-400" />
-                      Lưu ý quan trọng về Timeout
-                    </h4>
-                    <p className="text-amber-700 dark:text-amber-300 text-sm leading-relaxed">
-                      Vì hệ thống hỗ trợ cơ chế tích hợp đa nguồn (có thể cần kết nối và mua hàng trực tiếp từ API của đối tác ngoài ở background), thời gian phản hồi cho các yêu cầu mua hàng đôi khi có thể kéo dài từ 3 đến 8 giây. 
-                      Đại lý đấu nối <strong>bắt buộc phải cấu hình Connection Timeout tối thiểu là 15 - 20 giây</strong> trên hệ thống của mình để đảm bảo giao dịch không bị gián đoạn hoặc ngắt quãng giữa chừng gây bất đồng bộ số dư.
-                    </p>
-                  </div>
+              <div>
+                <h4 className="text-xs font-bold text-[#0F172A]">
+                  Cách 1: Bearer Token (Khuyên dùng)
+                </h4>
+                <CodeBlock code={`Authorization: Bearer <API_KEY_CUA_BAN>`} />
+              </div>
 
-                  <h3 className="text-xl font-bold text-gray-900 dark:text-white mt-8 mb-4">Quy chuẩn Response</h3>
-                  <p className="text-gray-600 dark:text-gray-400 mb-4 text-sm">Mọi request đều trả về format chuẩn sau đây:</p>
-                  <CodeBlock code={`{
-  "success": true, // hoặc false nếu có lỗi
-  "data": { ... }, // Dữ liệu trả về (nếu success = true)
-  "error": "Message" // Thông báo lỗi (nếu success = false)
-}`} />
+              <div>
+                <h4 className="text-xs font-bold text-[#0F172A]">Cách 2: Header x-api-key</h4>
+                <CodeBlock code={`x-api-key: <API_KEY_CUA_BAN>`} />
+              </div>
+
+              <div className="flex items-start gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-xs text-red-700 leading-relaxed">
+                <AlertTriangle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+                <span>
+                  <strong>Cảnh báo bảo mật:</strong> API Key có quyền trích số dư ví để mua hàng trực tiếp. Tuyệt đối chỉ lưu khóa ở tầng Backend/Server, không nhúng vào mã JavaScript phía trình duyệt.
+                </span>
+              </div>
+
+              <div>
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/profile">Quản lý API Key tại Hồ sơ cá nhân</Link>
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {activeTab === "endpoints" && (
+            <div className="space-y-8">
+              <h1 className="text-xl font-bold text-[#0F172A]">Danh sách Endpoints</h1>
+
+              <div className="border-b border-[#E2E8F0] pb-6 space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <Badge variant="success">GET</Badge>
+                  <code className="font-mono text-sm font-bold text-[#0F172A]">/api/v1/me</code>
                 </div>
-              )}
-
-              {activeTab === "auth" && (
-                <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-                  <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-6">Xác Thực (Authentication)</h1>
-                  <p className="text-gray-600 dark:text-gray-400 mb-4">
-                    Để truy cập API, bạn cần truyền API Key vào Header của HTTP Request. Hệ thống hỗ trợ 2 cách truyền Header:
-                  </p>
-                  
-                  <div className="space-y-6 mt-8">
-                    <div>
-                      <h4 className="font-bold text-gray-900 dark:text-white mb-2">Cách 1: Sử dụng Bearer Token (Khuyên dùng)</h4>
-                      <CodeBlock code={`Authorization: Bearer <API_KEY_CUA_BAN>`} language="http" />
-                    </div>
-                    
-                    <div>
-                      <h4 className="font-bold text-gray-900 dark:text-white mb-2">Cách 2: Sử dụng X-API-Key</h4>
-                      <CodeBlock code={`x-api-key: <API_KEY_CUA_BAN>`} language="http" />
-                    </div>
-                  </div>
-
-                  <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-xl p-4 mt-8 flex items-start gap-2">
-                    <ExclamationTriangleIcon className="w-5 h-5 text-yellow-600 dark:text-yellow-400 flex-shrink-0 mt-0.5" />
-                    <p className="text-yellow-800 dark:text-yellow-300 text-sm font-medium">
-                      Lưu ý bảo mật: API Key có quyền truy cập trực tiếp vào số dư của bạn để mua hàng. 
-                      Tuyệt đối không để lộ API Key hoặc nhúng trực tiếp API Key vào code phía Frontend/Client. 
-                      Nếu nghi ngờ bị lộ, hãy vào Profile để Reset lại API Key ngay lập tức.
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              {activeTab === "endpoints" && (
-                <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-                  <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-8">Danh sách Endpoints</h1>
-                  
-                  <div className="space-y-12">
-                    {/* Endpoint 1 */}
-                    <div className="border-b border-gray-200 dark:border-slate-800 pb-8">
-                      <div className="flex items-center gap-3 mb-4">
-                        <span className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 font-bold px-2 py-1 rounded text-sm">GET</span>
-                        <h3 className="text-xl font-bold text-gray-900 dark:text-white font-mono">/api/v1/me</h3>
-                      </div>
-                      <p className="text-gray-600 dark:text-gray-400 mb-4">Kiểm tra thông tin tài khoản và số dư hiện tại.</p>
-                      <CodeBlock code={`{
+                <p className="text-xs text-[#475569]">
+                  Truy vấn thông tin tài khoản và số dư khả dụng hiện tại.
+                </p>
+                <CodeBlock
+                  code={`{
   "success": true,
   "data": {
     "username": "email@example.com",
@@ -191,17 +200,22 @@ export default function ApiDocsPage() {
     "role": "customer",
     "bonusPercentage": 0
   }
-}`} />
-                    </div>
+}`}
+                />
+              </div>
 
-                    {/* Endpoint 2 */}
-                    <div className="border-b border-gray-200 dark:border-slate-800 pb-8">
-                      <div className="flex items-center gap-3 mb-4">
-                        <span className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 font-bold px-2 py-1 rounded text-sm">GET</span>
-                        <h3 className="text-xl font-bold text-gray-900 dark:text-white font-mono">/api/v1/services</h3>
-                      </div>
-                      <p className="text-gray-600 dark:text-gray-400 mb-4">Lấy danh sách các chuyên mục, tài khoản, dịch vụ đang bán trên hệ thống kèm theo số lượng tồn kho (stock) và giá (price).</p>
-                      <CodeBlock code={`{
+              <div className="border-b border-[#E2E8F0] pb-6 space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <Badge variant="success">GET</Badge>
+                  <code className="font-mono text-sm font-bold text-[#0F172A]">
+                    /api/v1/services
+                  </code>
+                </div>
+                <p className="text-xs text-[#475569]">
+                  Lấy toàn bộ danh mục, sản phẩm tài khoản và dịch vụ kèm đơn giá & tồn kho thực tế.
+                </p>
+                <CodeBlock
+                  code={`{
   "success": true,
   "data": {
     "categories": [
@@ -212,7 +226,7 @@ export default function ApiDocsPage() {
         "id": "item_1",
         "name": "Via Facebook Limit 50",
         "categoryId": "cat_1",
-        "type": "account", // hoặc 'service'
+        "type": "account",
         "price": 50000,
         "stock": 125,
         "minQuantity": 1,
@@ -220,29 +234,37 @@ export default function ApiDocsPage() {
       }
     ]
   }
-}`} />
-                    </div>
+}`}
+                />
+              </div>
 
-                    {/* Endpoint 3 */}
-                    <div className="border-b border-gray-200 dark:border-slate-800 pb-8">
-                      <div className="flex items-center gap-3 mb-4">
-                        <span className="bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 font-bold px-2 py-1 rounded text-sm">POST</span>
-                        <h3 className="text-xl font-bold text-gray-900 dark:text-white font-mono">/api/v1/orders/buy</h3>
-                      </div>
-                      <p className="text-gray-600 dark:text-gray-400 mb-4">Thực hiện mua tài khoản hoặc dịch vụ.</p>
-                      <h5 className="font-bold text-sm text-gray-900 dark:text-white mb-2">Request Body (JSON)</h5>
-                      <CodeBlock code={`{
-  "itemId": "id_cua_san_pham_hoac_dich_vu",
-  "type": "account", // hoặc "service"
-  "quantity": 10, // Số lượng mua
-  // Dành riêng cho mua dịch vụ (service):
+              <div className="border-b border-[#E2E8F0] pb-6 space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <Badge variant="info">POST</Badge>
+                  <code className="font-mono text-sm font-bold text-[#0F172A]">
+                    /api/v1/orders/buy
+                  </code>
+                </div>
+                <p className="text-xs text-[#475569]">
+                  Khởi tạo lệnh mua tài khoản số hoặc đặt đơn dịch vụ tăng tương tác.
+                </p>
+                <h5 className="text-xs font-semibold text-[#0F172A] pt-1">Request Body (JSON)</h5>
+                <CodeBlock
+                  code={`{
+  "itemId": "id_san_pham_hoac_dich_vu",
+  "type": "account",
+  "quantity": 10,
   "links": [
     { "url": "https://facebook.com/123", "quantity": 1000 }
   ],
   "note": "Ghi chú đơn hàng"
-}`} />
-                      <h5 className="font-bold text-sm text-gray-900 dark:text-white mb-2 mt-4">Response (Thành công mua Account)</h5>
-                      <CodeBlock code={`{
+}`}
+                />
+                <h5 className="text-xs font-semibold text-[#0F172A] pt-1">
+                  Response (Mua tài khoản thành công)
+                </h5>
+                <CodeBlock
+                  code={`{
   "success": true,
   "message": "Successfully purchased 1 accounts",
   "data": {
@@ -255,50 +277,57 @@ export default function ApiDocsPage() {
       }
     ]
   }
-}`} />
-                    </div>
+}`}
+                />
+              </div>
 
-                    {/* Endpoint 4 */}
-                    <div>
-                      <div className="flex items-center gap-3 mb-4">
-                        <span className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 font-bold px-2 py-1 rounded text-sm">GET</span>
-                        <h3 className="text-xl font-bold text-gray-900 dark:text-white font-mono">/api/v1/orders/[id]</h3>
-                      </div>
-                      <p className="text-gray-600 dark:text-gray-400 mb-4">Kiểm tra trạng thái đơn hàng (Đặc biệt hữu ích để poll trạng thái của đơn Service/Buff).</p>
-                      <CodeBlock code={`{
+              <div className="space-y-2">
+                <div className="flex items-center gap-2.5">
+                  <Badge variant="success">GET</Badge>
+                  <code className="font-mono text-sm font-bold text-[#0F172A]">
+                    /api/v1/orders/[id]
+                  </code>
+                </div>
+                <p className="text-xs text-[#475569]">
+                  Kiểm tra trạng thái đơn hàng hoặc lấy lại dữ liệu tài khoản đã xuất.
+                </p>
+                <CodeBlock
+                  code={`{
   "success": true,
   "data": {
     "id": "order_xyz_123",
     "type": "service",
-    "status": "completed", // pending, processing, completed, cancelled
+    "status": "completed",
     "totalPrice": 10000
   }
-}`} />
-                    </div>
-                  </div>
-                </div>
-              )}
+}`}
+                />
+              </div>
+            </div>
+          )}
 
-              {activeTab === "examples" && (
-                <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-                  <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-6">Code Mẫu Tích Hợp</h1>
-                  
-                  <h4 className="font-bold text-gray-900 dark:text-white mb-2">cURL</h4>
-                  <CodeBlock language="bash" code={`curl -X GET "${baseUrl}/api/v1/me" \\
-  -H "Authorization: Bearer YOUR_API_KEY"`} />
+          {activeTab === "examples" && (
+            <div className="space-y-6">
+              <h1 className="text-xl font-bold text-[#0F172A]">Mã nguồn tích hợp mẫu</h1>
 
-                  <h4 className="font-bold text-gray-900 dark:text-white mb-2 mt-8">PHP (cURL)</h4>
-                  <CodeBlock language="php" code={`<?php
+              <div>
+                <h4 className="text-xs font-bold text-[#0F172A]">cURL</h4>
+                <CodeBlock
+                  code={`curl -X GET "${baseUrl}/api/v1/me" \\
+  -H "Authorization: Bearer YOUR_API_KEY"`}
+                />
+              </div>
+
+              <div>
+                <h4 className="text-xs font-bold text-[#0F172A]">PHP (cURL — Timeout 20s)</h4>
+                <CodeBlock
+                  code={`<?php
 $curl = curl_init();
 
 curl_setopt_array($curl, array(
   CURLOPT_URL => '${baseUrl}/api/v1/services',
   CURLOPT_RETURNTRANSFER => true,
-  CURLOPT_ENCODING => '',
-  CURLOPT_MAXREDIRS => 10,
   CURLOPT_TIMEOUT => 20,
-  CURLOPT_FOLLOWLOCATION => true,
-  CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
   CURLOPT_CUSTOMREQUEST => 'GET',
   CURLOPT_HTTPHEADER => array(
     'Authorization: Bearer YOUR_API_KEY'
@@ -308,10 +337,14 @@ curl_setopt_array($curl, array(
 $response = curl_exec($curl);
 curl_close($curl);
 echo $response;
-?>`} />
+?>`}
+                />
+              </div>
 
-                  <h4 className="font-bold text-gray-900 dark:text-white mb-2 mt-8">Node.js (Fetch)</h4>
-                  <CodeBlock language="javascript" code={`const buyAccount = async () => {
+              <div>
+                <h4 className="text-xs font-bold text-[#0F172A]">Node.js (Fetch)</h4>
+                <CodeBlock
+                  code={`const buyAccount = async () => {
   const response = await fetch('${baseUrl}/api/v1/orders/buy', {
     method: 'POST',
     headers: {
@@ -324,18 +357,18 @@ echo $response;
       quantity: 1
     })
   });
-  
+
   const data = await response.json();
   console.log(data);
 };
 
-buyAccount();`} />
-                </div>
-              )}
-
+buyAccount();`}
+                />
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
+    </div>
   );
 }

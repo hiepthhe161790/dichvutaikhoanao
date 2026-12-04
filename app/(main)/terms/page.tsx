@@ -1,136 +1,90 @@
 "use client";
 
-import { ShieldCheck, FileText, CheckCircle2, AlertTriangle, RefreshCw, HelpCircle } from "lucide-react";
+import { ShieldCheck, AlertTriangle } from "lucide-react";
 import Link from "next/link";
 
 export default function TermsPage() {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-slate-950 dark:to-slate-900 py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-4xl mx-auto space-y-8">
-        
-        {/* Header */}
-        <div className="text-center space-y-4">
-          <div className="inline-flex p-3 bg-blue-100 dark:bg-blue-900/30 rounded-2xl text-blue-600 dark:text-blue-400">
-            <FileText size={36} />
-          </div>
-          <h1 className="text-4xl font-extrabold text-gray-900 dark:text-white tracking-tight">
-            Điều Khoản Dịch Vụ
-          </h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 max-w-xl mx-auto">
-            Vui lòng đọc kỹ các quy định và chính sách bảo hành dưới đây trước khi giao dịch trên hệ thống.
+    <div className="mx-auto max-w-4xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+      <div className="rounded-xl border border-[#E2E8F0] bg-white p-6 sm:p-8 space-y-6">
+        <div className="border-b border-[#E2E8F0] pb-4">
+          <h1 className="text-xl font-bold text-[#0F172A]">Điều khoản dịch vụ & Chính sách bảo hành</h1>
+          <p className="mt-1 text-xs text-[#475569]">
+            Vui lòng đọc kỹ quy định giao dịch và điều kiện bảo hành tài nguyên số trước khi mua hàng.
           </p>
         </div>
 
-        {/* Content Card */}
-        <div className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-800/80 rounded-2xl shadow-xl overflow-hidden p-6 sm:p-10 space-y-8">
-          
-          {/* Section 1 */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-3 text-lg font-bold text-gray-900 dark:text-white">
-              <span className="flex items-center justify-center w-7 h-7 bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 rounded-lg text-sm">1</span>
-              Chấp Thuận Các Điều Khoản
-            </div>
-            <p className="text-gray-600 dark:text-gray-400 text-sm leading-relaxed pl-10">
-              Bằng việc đăng ký tài khoản và giao dịch trên website của chúng tôi, bạn đồng ý chịu sự ràng buộc bởi các điều khoản, điều kiện và chính sách được nêu tại đây. Nếu bạn không đồng ý với bất kỳ phần nào của điều khoản này, vui lòng ngừng sử dụng dịch vụ ngay lập tức.
-            </p>
-          </div>
+        <section className="space-y-2">
+          <h2 className="text-sm font-bold text-[#0F172A]">1. Chấp thuận điều khoản</h2>
+          <p className="text-xs text-[#475569] leading-relaxed">
+            Khi đăng ký tài khoản và thực hiện giao dịch trên hệ thống, bạn xác nhận đã đọc, hiểu và đồng ý tuân thủ toàn bộ điều khoản và chính sách dưới đây.
+          </p>
+        </section>
 
-          {/* Section 2 */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-3 text-lg font-bold text-gray-900 dark:text-white">
-              <span className="flex items-center justify-center w-7 h-7 bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 rounded-lg text-sm">2</span>
-              Trách Nhiệm Tài Khoản Người Dùng
-            </div>
-            <p className="text-gray-600 dark:text-gray-400 text-sm leading-relaxed pl-10">
-              Bạn có trách nhiệm bảo mật thông tin đăng nhập cá nhân (Mật khẩu, Mã bảo mật 2FA) và chịu hoàn toàn trách nhiệm cho tất cả các hoạt động xảy ra dưới tên tài khoản của bạn. Tuyệt đối không chia sẻ tài khoản cho bên thứ ba.
-            </p>
-          </div>
+        <section className="space-y-2">
+          <h2 className="text-sm font-bold text-[#0F172A]">2. Bảo mật tài khoản thành viên</h2>
+          <p className="text-xs text-[#475569] leading-relaxed">
+            Người dùng tự chịu trách nhiệm bảo mật mật khẩu đăng nhập và khóa kết nối API Key cá nhân. Không chia sẻ thông tin đăng nhập hoặc nhúng API Key lên mã nguồn công khai.
+          </p>
+        </section>
 
-          {/* Section 3 - Warranty Policy (Crucial for Resource Selling) */}
-          <div className="space-y-4 p-5 bg-blue-50/50 dark:bg-blue-950/10 border border-blue-100 dark:border-blue-900/20 rounded-xl">
-            <div className="flex items-center gap-3 text-lg font-bold text-blue-900 dark:text-blue-400">
-              <ShieldCheck className="text-blue-600 dark:text-blue-400" />
-              Chính Sách Bảo Hành & Đổi Trả Tài Khoản
-            </div>
-            <div className="pl-8 space-y-3 text-sm text-gray-700 dark:text-gray-300 leading-relaxed">
-              <p>Do tính chất đặc thù của sản phẩm tài nguyên số (tài khoản quảng cáo, tài khoản ảo Shopee, TikTok, Mail...), chính sách bảo hành được quy định nghiêm ngặt như sau:</p>
-              <ul className="list-disc pl-5 space-y-2 text-gray-600 dark:text-gray-400">
-                <li>
-                  <strong className="text-gray-900 dark:text-white">Thời gian bảo hành:</strong> Trong vòng 24 giờ kể từ thời điểm đơn hàng được giao thành công trên hệ thống. Sau 24 giờ, mọi khiếu nại sẽ không được giải quyết.
-                </li>
-                <li>
-                  <strong className="text-gray-900 dark:text-white">Trường hợp được bảo hành (Đổi mới):</strong> Tài khoản không thể đăng nhập (sai mật khẩu), bị khóa/checkpoint từ trước khi mua, hoặc thiếu thông tin cấu hình so với mô tả.
-                </li>
-                <li>
-                  <strong className="text-gray-900 dark:text-white">Trường hợp từ chối bảo hành:</strong> Tài khoản bị khóa sau khi người dùng đã đăng nhập thành công và thay đổi thông tin bảo mật (đổi IP/thiết bị bất thường), hoặc tài khoản bị khóa do vi phạm chính sách vận hành của nền tảng tương ứng trong quá trình sử dụng.
-                </li>
-              </ul>
-            </div>
+        <section className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-sm font-bold text-[#059669]">
+            <ShieldCheck className="h-4 w-4 shrink-0" strokeWidth={1.75} />
+            Chính sách bảo hành & đổi trả tài khoản
           </div>
+          <ul className="list-disc pl-5 space-y-1.5 text-xs text-[#065F46] leading-relaxed">
+            <li>
+              <strong>Thời hạn bảo hành:</strong> Trong vòng <strong>24 giờ</strong> kể từ thời điểm đơn hàng được bàn giao trên hệ thống.
+            </li>
+            <li>
+              <strong>Trường hợp được bảo hành (1 đổi 1 hoặc hoàn ví):</strong> Tài khoản sai mật khẩu ngay lần đăng nhập đầu tiên, bị khóa từ trước thời điểm mua hoặc thiếu trường dữ liệu so với mô tả sản phẩm.
+            </li>
+            <li>
+              <strong>Trường hợp từ chối bảo hành:</strong> Tài khoản phát sinh khóa/checkpoint sau khi khách hàng đã đăng nhập thành công, đổi thông tin bảo mật trên môi trường IP/thiết bị bất thường hoặc sử dụng sai quy định của nền tảng gốc.
+            </li>
+          </ul>
+        </section>
 
-          {/* Section 4 - Prohibited Uses */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-3 text-lg font-bold text-gray-900 dark:text-white">
-              <span className="flex items-center justify-center w-7 h-7 bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 rounded-lg text-sm">3</span>
-              Quy Định Sử Dụng Tài Nguyên
-            </div>
-            <div className="pl-10 space-y-2 text-gray-600 dark:text-gray-400 text-sm leading-relaxed">
-              <p>Khách hàng mua tài nguyên trên hệ thống cam kết sử dụng vào mục đích hợp pháp. Nghiêm cấm tuyệt đối sử dụng tài khoản vào các hoạt động:</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-2">
-                <span className="flex items-center gap-2 text-red-600 dark:text-red-400 font-medium">
-                  <AlertTriangle size={14} /> Lừa đảo, chiếm đoạt tài sản
-                </span>
-                <span className="flex items-center gap-2 text-red-600 dark:text-red-400 font-medium">
-                  <AlertTriangle size={14} /> Spam tin nhắn, phát tán mã độc
-                </span>
-                <span className="flex items-center gap-2 text-red-600 dark:text-red-400 font-medium">
-                  <AlertTriangle size={14} /> Công kích mạng, đánh cắp dữ liệu
-                </span>
-                <span className="flex items-center gap-2 text-red-600 dark:text-red-400 font-medium">
-                  <AlertTriangle size={14} /> Các hành vi vi phạm pháp luật Việt Nam
-                </span>
+        <section className="space-y-2.5">
+          <h2 className="text-sm font-bold text-[#0F172A]">3. Quy định sử dụng hợp pháp</h2>
+          <p className="text-xs text-[#475569] leading-relaxed">
+            Khách hàng cam kết chỉ sử dụng tài nguyên đã mua vào mục đích kinh doanh, quảng cáo và vận hành hợp pháp. Nghiêm cấm sử dụng vào các hành vi:
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs">
+            {[
+              "Lừa đảo, chiếm đoạt tài sản",
+              "Phát tán mã độc, thư rác trái phép",
+              "Tấn công mạng, xâm nhập dữ liệu",
+              "Mọi hành vi vi phạm pháp luật Việt Nam",
+            ].map((rule) => (
+              <div
+                key={rule}
+                className="flex items-center gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-red-700 font-medium"
+              >
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-600" strokeWidth={1.75} />
+                {rule}
               </div>
-              <p className="mt-2 text-xs text-rose-500 italic">
-                * Mọi vi phạm pháp luật phát sinh từ việc sử dụng tài nguyên đã mua, người mua hoàn toàn chịu trách nhiệm trước pháp luật. Hệ thống sẽ phối hợp cung cấp lịch sử truy cập của tài khoản đó khi có yêu cầu từ cơ quan chức năng.
-              </p>
-            </div>
+            ))}
           </div>
+        </section>
 
-          {/* Section 5 */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-3 text-lg font-bold text-gray-900 dark:text-white">
-              <span className="flex items-center justify-center w-7 h-7 bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 rounded-lg text-sm">4</span>
-              Giới Hạn Trách Nhiệm
-            </div>
-            <p className="text-gray-600 dark:text-gray-400 text-sm leading-relaxed pl-10">
-              Chúng tôi cố gắng cung cấp tài nguyên ổn định nhất. Tuy nhiên, chúng tôi không cam kết tài khoản sẽ tồn tại vĩnh viễn trên nền tảng của bên thứ ba (do thuật toán kiểm duyệt của Shopee, TikTok, Facebook, Google thay đổi thường xuyên). Do đó, quý khách nên kiểm tra ngay sau khi mua và sao lưu dữ liệu cần thiết.
-            </p>
-          </div>
+        <section className="space-y-2">
+          <h2 className="text-sm font-bold text-[#0F172A]">4. Lưu trữ & sao lưu dữ liệu đơn hàng</h2>
+          <p className="text-xs text-[#475569] leading-relaxed">
+            Sau khi nhận tài khoản, quý khách chủ động tải file <strong>.txt</strong> hoặc <strong>.csv</strong> về thiết bị cá nhân và thay đổi mật khẩu/thông tin khôi phục để đảm bảo an toàn tuyệt đối.
+          </p>
+        </section>
 
-          {/* Section 6 */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-3 text-lg font-bold text-gray-900 dark:text-white">
-              <span className="flex items-center justify-center w-7 h-7 bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 rounded-lg text-sm">5</span>
-              Thay Đổi Điều Khoản
-            </div>
-            <p className="text-gray-600 dark:text-gray-400 text-sm leading-relaxed pl-10">
-              Ban quản trị hệ thống có quyền sửa đổi hoặc cập nhật các điều khoản dịch vụ này bất kỳ lúc nào mà không cần báo trước. Việc tiếp tục sử dụng website sau khi các thay đổi được đăng tải đồng nghĩa với việc bạn đồng ý với các thay đổi đó.
-            </p>
-          </div>
-
-        </div>
-
-        {/* Footer Actions */}
-        <div className="flex justify-center items-center gap-4 text-sm text-gray-500 dark:text-gray-400">
-          <Link href="/" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
-            Quay lại Trang chủ
+        <div className="flex items-center gap-4 border-t border-[#E2E8F0] pt-4 text-xs">
+          <Link href="/" className="font-semibold text-[#059669] hover:underline">
+            Về trang chủ
           </Link>
-          <span>•</span>
-          <Link href="/privacy" className="text-blue-600 dark:text-blue-400 hover:underline font-semibold">
+          <span className="text-[#CBD5E1]">•</span>
+          <Link href="/privacy" className="font-semibold text-[#475569] hover:text-[#0F172A]">
             Chính sách bảo mật
           </Link>
         </div>
-
       </div>
     </div>
   );

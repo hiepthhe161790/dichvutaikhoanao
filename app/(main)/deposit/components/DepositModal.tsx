@@ -1,23 +1,30 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
 import {
-  XMarkIcon,
-  BanknotesIcon,
-  GiftIcon,
-  ReceiptPercentIcon,
-  CheckCircleIcon,
-  ClockIcon,
-  ExclamationTriangleIcon,
-  ArrowTopRightOnSquareIcon,
-  ClipboardDocumentIcon,
-} from "@heroicons/react/24/outline";
-import QRCodeBox from "../../../components/QRCodeBox";
+  CheckCircle2,
+  Loader2,
+  AlertCircle,
+  ExternalLink,
+  Copy,
+  QrCode,
+} from "lucide-react";
+import QRCodeBox from "@/app/components/QRCodeBox";
 import { useAuth } from "@/lib/hooks/useAuth";
 import { useSettingsContext } from "@/lib/context/SettingsContext";
 import { calculateBonusPercentage } from "@/lib/utils/bonus-utils";
 import { toast } from "sonner";
+import { Button } from "@/app/components/ui/button";
+import { Input } from "@/app/components/ui/input";
+import { Badge } from "@/app/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/app/components/ui/dialog";
 
 interface DepositModalProps {
   isOpen: boolean;
@@ -41,6 +48,8 @@ interface PayOSInfo {
   checkoutUrl?: string;
 }
 
+const QUICK_AMOUNTS = [50000, 100000, 200000, 500000, 1000000, 2000000];
+
 export function DepositModal({
   isOpen,
   onClose,
@@ -54,7 +63,6 @@ export function DepositModal({
   const minDepositAmount = settings?.minDeposit || 10000;
   const maxDepositAmount = settings?.maxDeposit || 50000000;
 
-  const [mounted, setMounted] = useState(false);
   const [amount, setAmount] = useState<string>("");
   const [numericAmount, setNumericAmount] = useState<number>(0);
   const [payosQr, setPayosQr] = useState<string>("");
@@ -66,10 +74,6 @@ export function DepositModal({
 
   const eventSourceRef = useRef<EventSource | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const tierBonusPercent = calculateBonusPercentage(numericAmount);
   const adminBonusPercent = user?.bonusPercentage || 0;
@@ -202,11 +206,11 @@ export function DepositModal({
 
   const generateQR = async () => {
     if (numericAmount < minDepositAmount) {
-      toast.error(`Số tiền nạp tối thiểu là ${minDepositAmount.toLocaleString("vi-VN")} VNĐ`);
+      toast.error(`Số tiền nạp tối thiểu là ${minDepositAmount.toLocaleString("vi-VN")}đ`);
       return;
     }
     if (numericAmount > maxDepositAmount) {
-      toast.error(`Số tiền nạp tối đa là ${maxDepositAmount.toLocaleString("vi-VN")} VNĐ`);
+      toast.error(`Số tiền nạp tối đa là ${maxDepositAmount.toLocaleString("vi-VN")}đ`);
       return;
     }
 
@@ -234,7 +238,9 @@ export function DepositModal({
       }
     } catch (error: any) {
       console.error("Error generating PayOS QR:", error);
-      toast.error(error.message || "Không thể tạo mã QR thanh toán, vui lòng thử lại hoặc chọn Nạp thủ công.");
+      toast.error(
+        error.message || "Không thể tạo mã QR thanh toán, vui lòng thử lại hoặc chọn Nạp thủ công."
+      );
       setPayosQr("");
       setPayosInfo(null);
       setIsCheckingPayment(false);
@@ -249,14 +255,11 @@ export function DepositModal({
     setNumericAmount(parseInt(value) || 0);
   };
 
-  const formatNumber = (num: number) => {
-    return num.toLocaleString("vi-VN");
-  };
+  const formatNumber = (num: number) => num.toLocaleString("vi-VN");
 
-  const handleSubmit = () => {
-    if (numericAmount >= minDepositAmount) {
-      generateQR();
-    }
+  const copyField = (text: string, label: string) => {
+    navigator.clipboard.writeText(text);
+    toast.success(`Đã sao chép ${label}`);
   };
 
   const handleClose = () => {
@@ -280,7 +283,6 @@ export function DepositModal({
 
   useEffect(() => {
     if (isOpen) {
-      document.body.style.overflow = "hidden";
       if (prefilledAmount) {
         setAmount(prefilledAmount.toString());
         setNumericAmount(prefilledAmount);
@@ -295,254 +297,246 @@ export function DepositModal({
         }
         startPaymentCheckingSSE(existingInvoice.orderCode.toString());
       }
-    } else {
-      document.body.style.overflow = "unset";
     }
-    return () => {
-      document.body.style.overflow = "unset";
-    };
   }, [isOpen, prefilledAmount, existingInvoice]);
 
-  if (!isOpen || !mounted || typeof document === "undefined") return null;
+  const transferContent = payosInfo?.description || (orderCode ? `NT${orderCode}` : "");
 
-  return createPortal(
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4">
-      <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
-        onClick={handleClose}
-      ></div>
-
-      <div className="relative z-10 bg-white dark:bg-slate-900 rounded-3xl shadow-2xl border border-gray-200 dark:border-slate-700 w-full max-w-lg max-h-[90vh] flex flex-col animate-in zoom-in-95 duration-200 overflow-hidden">
-        {/* Header */}
-        <div className="relative bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 px-6 py-4 flex-shrink-0">
-          <div className="relative flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <div className="bg-white/20 backdrop-blur-sm p-2.5 rounded-xl">
-                <BanknotesIcon className="w-6 h-6 text-white" />
-              </div>
-              <h3 className="text-white font-bold text-lg">
-                {payosQr ? "Quét Mã QR Để Thanh Toán" : "Nhập Số Tiền Cần Nạp"}
-              </h3>
-            </div>
-            <button
-              onClick={handleClose}
-              className="p-2 hover:bg-white/20 rounded-xl transition-colors"
-              aria-label="Đóng hộp thoại"
-            >
-              <XMarkIcon className="w-6 h-6 text-white" />
-            </button>
+  return (
+    <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>
+      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <div className="flex items-center gap-2">
+            <DialogTitle>
+              {payosQr ? "Quét mã QR thanh toán tự động" : "Nạp tiền tự động qua PayOS"}
+            </DialogTitle>
+            <Badge variant="success">24/7</Badge>
           </div>
-        </div>
+          <DialogDescription>
+            {payosQr
+              ? "Mở ứng dụng Ngân hàng quét mã bên dưới, hệ thống tự động cộng ví sau 10–30 giây."
+              : `Nhập số tiền muốn nạp (tối thiểu ${formatNumber(minDepositAmount)}đ).`}
+          </DialogDescription>
+        </DialogHeader>
 
-        {/* Scrollable Content */}
-        <div className="p-5 sm:p-6 space-y-5 overflow-y-auto flex-1">
-          {/* Payment Method Info */}
-          <div className="flex items-center justify-center p-3 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-700 rounded-xl">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 bg-purple-600 rounded-lg flex items-center justify-center flex-shrink-0">
-                <span className="text-white font-bold text-xs">P</span>
-              </div>
-              <span className="text-purple-700 dark:text-purple-300 font-medium text-sm">
-                Thanh toán Tự Động 24/7 qua cổng PayOS
-              </span>
-            </div>
-          </div>
-
-          {/* Amount input */}
-          {!payosQr && (
-            <div className="space-y-2.5">
-              <label className="block text-sm text-gray-700 dark:text-gray-300 font-medium">
-                Số tiền muốn nạp <span className="text-red-500">*</span>
-              </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={amount}
-                  onChange={handleAmountChange}
-                  placeholder={`Tối thiểu ${formatNumber(minDepositAmount)} VNĐ`}
-                  className="w-full px-4 py-3.5 border-2 border-gray-300 dark:border-slate-600 rounded-xl bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500 text-lg font-medium"
-                />
-                <div className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 dark:text-gray-400 font-medium">
-                  VNĐ
+        <div className="space-y-4">
+          {!payosQr ? (
+            <>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[#0F172A]">
+                  Số tiền nạp (VNĐ) <span className="text-red-600">*</span>
+                </label>
+                <div className="relative">
+                  <Input
+                    type="text"
+                    inputMode="numeric"
+                    value={amount}
+                    onChange={handleAmountChange}
+                    placeholder={`Tối thiểu ${formatNumber(minDepositAmount)}`}
+                    className="h-10 pr-14 font-mono text-base font-semibold tabular-nums"
+                  />
+                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#475569]">
+                    VNĐ
+                  </span>
                 </div>
+                {numericAmount > 0 && (
+                  <p className="font-mono text-xs text-[#475569] tabular-nums">
+                    = {formatNumber(numericAmount)} đồng
+                  </p>
+                )}
               </div>
-              {amount && (
-                <p className="text-sm text-gray-600 dark:text-gray-400 pl-1">
-                  = {formatNumber(numericAmount)} đồng
-                </p>
+
+              {/* Quick Preset Chips */}
+              <div className="grid grid-cols-3 gap-2">
+                {QUICK_AMOUNTS.map((quickAmount) => {
+                  const active = numericAmount === quickAmount;
+                  return (
+                    <button
+                      key={quickAmount}
+                      type="button"
+                      onClick={() => {
+                        setAmount(quickAmount.toString());
+                        setNumericAmount(quickAmount);
+                      }}
+                      className={`rounded-lg border px-2.5 py-2 font-mono text-xs font-semibold tabular-nums transition-colors ${
+                        active
+                          ? "border-[#059669] bg-[#ECFDF5] text-[#059669]"
+                          : "border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] hover:border-[#CBD5E1]"
+                      }`}
+                    >
+                      {formatNumber(quickAmount)}đ
+                    </button>
+                  );
+                })}
+              </div>
+
+              {numericAmount > 0 && numericAmount < minDepositAmount && (
+                <div className="flex items-center gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-2.5 text-xs text-red-700">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-red-600" strokeWidth={1.75} />
+                  <span>Số tiền nạp tối thiểu là {formatNumber(minDepositAmount)}đ.</span>
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="space-y-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+              <div className="flex justify-center">
+                <QRCodeBox value={payosQr} />
+              </div>
+
+              {/* Copyable Payment Details */}
+              <div className="rounded-lg border border-[#E2E8F0] bg-white p-3 space-y-2 text-xs">
+                {orderCode && (
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#475569]">Mã hóa đơn</span>
+                    <span className="font-mono font-semibold text-[#0F172A] tabular-nums">
+                      #{orderCode}
+                    </span>
+                  </div>
+                )}
+
+                {payosInfo?.accountName && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#475569]">Chủ tài khoản</span>
+                    <span className="font-semibold text-[#0F172A] text-right">
+                      {payosInfo.accountName}
+                    </span>
+                  </div>
+                )}
+
+                {payosInfo?.accountNumber && (
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#475569]">Số tài khoản</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-bold text-[#0F172A] tabular-nums">
+                        {payosInfo.accountNumber}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyField(payosInfo.accountNumber!, "số tài khoản")}
+                        className="rounded-md border border-[#E2E8F0] p-1 text-[#475569] hover:border-[#059669] hover:text-[#059669]"
+                        title="Sao chép số tài khoản"
+                      >
+                        <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[#475569]">Số tiền chuyển</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-mono font-bold text-[#059669] tabular-nums">
+                      {formatNumber(numericAmount)}đ
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => copyField(numericAmount.toString(), "số tiền")}
+                      className="rounded-md border border-[#E2E8F0] p-1 text-[#475569] hover:border-[#059669] hover:text-[#059669]"
+                      title="Sao chép số tiền"
+                    >
+                      <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    </button>
+                  </div>
+                </div>
+
+                {transferContent && (
+                  <div className="flex items-center justify-between gap-2 border-t border-dashed border-[#E2E8F0] pt-2">
+                    <span className="text-[#475569]">Nội dung CK</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="rounded bg-[#ECFDF5] px-2 py-0.5 font-mono font-bold text-[#059669]">
+                        {transferContent}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => copyField(transferContent, `nội dung CK: ${transferContent}`)}
+                        className="rounded-md border border-[#E2E8F0] p-1 text-[#475569] hover:border-[#059669] hover:text-[#059669]"
+                        title="Sao chép nội dung chuyển khoản"
+                      >
+                        <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {payosInfo?.checkoutUrl && (
+                <div className="text-center">
+                  <a
+                    href={payosInfo.checkoutUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#059669] hover:underline"
+                  >
+                    Mở trang cổng PayOS (tải ảnh QR trên điện thoại)
+                    <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </a>
+                </div>
+              )}
+
+              {/* Live Status */}
+              {isCheckingPayment && paymentStatus === "pending" && (
+                <div className="flex items-center justify-center gap-2 rounded-lg border border-[#E2E8F0] bg-white py-2 px-3 text-xs font-medium text-[#475569]">
+                  <Loader2 className="h-4 w-4 animate-spin text-[#059669]" strokeWidth={1.75} />
+                  <span>Đang chờ ngân hàng xác nhận giao dịch...</span>
+                </div>
+              )}
+
+              {paymentStatus === "success" && (
+                <div className="flex items-center justify-center gap-2 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] py-2.5 px-3 text-xs font-semibold text-[#059669]">
+                  <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
+                  <span>Thanh toán thành công! Đang cập nhật số dư ví...</span>
+                </div>
+              )}
+
+              {paymentStatus === "failed" && (
+                <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-2.5 text-center text-xs text-red-700">
+                  Phiên QR đã hết hạn hoặc bị hủy. Vui lòng đóng và tạo lại mã QR mới.
+                </div>
               )}
             </div>
           )}
 
-          {/* Quick amount buttons */}
-          {!payosQr && (
-            <div className="grid grid-cols-3 gap-2">
-              {[50000, 100000, 200000, 500000, 1000000, 2000000].map((quickAmount) => (
-                <button
-                  key={quickAmount}
-                  type="button"
-                  onClick={() => {
-                    setAmount(quickAmount.toString());
-                    setNumericAmount(quickAmount);
-                  }}
-                  className="px-3 py-2 bg-gray-100 dark:bg-slate-800 border border-gray-200 dark:border-slate-600 rounded-lg hover:border-purple-500 hover:shadow-sm transition-all text-sm font-medium text-gray-700 dark:text-gray-300"
-                >
-                  {formatNumber(quickAmount)}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {/* QR Code Display */}
-          {payosQr && (
-            <div className="space-y-3 p-4 bg-gray-50 dark:bg-slate-800 rounded-xl border border-gray-200 dark:border-slate-700">
-              <div className="text-center space-y-2">
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Mở ứng dụng Ngân hàng quét mã QR bên dưới (tự động điền sẵn số tiền & nội dung)
-                </p>
-
-                <div className="flex justify-center">
-                  <QRCodeBox value={payosQr} />
-                </div>
-
-                {orderCode && (
-                  <div className="flex items-center justify-center gap-2 text-xs text-gray-600 dark:text-gray-300 pt-1">
-                    <span>Mã hóa đơn: <strong className="font-mono">#{orderCode}</strong></span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const content = payosInfo?.description || `NT${orderCode}`;
-                        navigator.clipboard.writeText(content);
-                        toast.success(`Đã sao chép nội dung CK: ${content}`);
-                      }}
-                      className="inline-flex items-center gap-1 px-2 py-1 bg-white dark:bg-slate-700 border border-gray-200 dark:border-slate-600 rounded text-purple-600 dark:text-purple-400 hover:bg-purple-50 font-medium"
-                    >
-                      <ClipboardDocumentIcon className="w-3.5 h-3.5" />
-                      Sao chép nội dung CK
-                    </button>
-                  </div>
-                )}
-
-                {payosInfo?.checkoutUrl && (
-                  <div className="pt-1">
-                    <a
-                      href={payosInfo.checkoutUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-                    >
-                      <span>Mở trang thanh toán PayOS (hỗ trợ lưu ảnh QR trên điện thoại)</span>
-                      <ArrowTopRightOnSquareIcon className="w-4 h-4" />
-                    </a>
-                  </div>
-                )}
-
-                {/* Payment Status */}
-                <div className="mt-3 space-y-2">
-                  {isCheckingPayment && paymentStatus === "pending" && (
-                    <div className="flex items-center justify-center gap-2 text-purple-600 dark:text-purple-400">
-                      <ClockIcon className="w-5 h-5 animate-spin" />
-                      <span className="text-sm font-medium">Đang chờ xác nhận thanh toán tự động...</span>
-                    </div>
-                  )}
-
-                  {paymentStatus === "success" && (
-                    <div className="flex items-center justify-center gap-2 text-green-600 dark:text-green-400">
-                      <CheckCircleIcon className="w-5 h-5" />
-                      <span className="text-sm font-bold">Thanh toán thành công! Đang cộng số dư...</span>
-                    </div>
-                  )}
-
-                  {paymentStatus === "failed" && (
-                    <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-700 rounded-lg">
-                      <p className="text-sm text-red-700 dark:text-red-300 text-center">
-                        Đã hết thời gian chờ phiên QR. Vui lòng tạo lại mã QR mới.
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Payment info summary */}
-          <div className="space-y-2.5 pt-3 border-t border-dashed border-gray-200 dark:border-slate-700">
-            <div className="flex items-center justify-between p-3.5 bg-blue-50/70 dark:bg-blue-900/20 rounded-xl border border-blue-200 dark:border-blue-800">
-              <div className="flex items-center gap-2">
-                <ReceiptPercentIcon className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                <span className="text-sm text-gray-700 dark:text-gray-300 font-medium">
-                  Số tiền thanh toán:
-                </span>
-              </div>
-              <span className="text-blue-700 dark:text-blue-400 font-bold">
-                {formatNumber(numericAmount)} đ
+          {/* Breakdown Summary */}
+          <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[#475569]">Số tiền thanh toán</span>
+              <span className="font-mono font-semibold text-[#0F172A] tabular-nums">
+                {formatNumber(numericAmount)}đ
               </span>
             </div>
-
             {bonusPercent > 0 && (
-              <div className="flex items-center justify-between p-3.5 bg-orange-50/70 dark:bg-orange-900/20 rounded-xl border border-orange-200 dark:border-orange-800">
-                <div className="flex items-center gap-2">
-                  <GiftIcon className="w-5 h-5 text-orange-600 dark:text-orange-400" />
-                  <span className="text-sm text-gray-700 dark:text-gray-300 font-medium">
-                    Khuyến mãi (+{bonusPercent}%):
-                  </span>
-                </div>
-                <span className="text-orange-700 dark:text-orange-400 font-bold">
-                  +{formatNumber(bonusAmount)} đ
+              <div className="flex items-center justify-between">
+                <span className="text-[#475569]">Thưởng khuyến mãi (+{bonusPercent}%)</span>
+                <span className="font-mono font-semibold text-[#059669] tabular-nums">
+                  +{formatNumber(bonusAmount)}đ
                 </span>
               </div>
             )}
-
-            <div className="flex items-center justify-between p-3.5 bg-green-50 dark:bg-green-900/20 rounded-xl border border-green-300 dark:border-green-700">
-              <div className="flex items-center gap-2">
-                <BanknotesIcon className="w-5 h-5 text-green-600 dark:text-green-400" />
-                <span className="text-sm text-gray-700 dark:text-gray-300 font-medium">
-                  Tổng thực nhận vào ví:
-                </span>
-              </div>
-              <span className="text-green-700 dark:text-green-400 font-bold text-lg">
-                {formatNumber(totalReceived)} đ
+            <div className="flex items-baseline justify-between border-t border-[#E2E8F0] pt-2">
+              <span className="font-semibold text-[#0F172A]">Thực nhận vào ví</span>
+              <span className="font-mono text-base font-bold text-[#059669] tabular-nums">
+                {formatNumber(totalReceived)}đ
               </span>
             </div>
           </div>
-
-          {numericAmount > 0 && numericAmount < minDepositAmount && (
-            <div className="p-3 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-700 rounded-lg flex items-center gap-2">
-              <ExclamationTriangleIcon className="w-5 h-5 text-red-600 dark:text-red-400 flex-shrink-0" />
-              <p className="text-sm text-red-700 dark:text-red-300">
-                Số tiền nạp tối thiểu là {formatNumber(minDepositAmount)} VNĐ
-              </p>
-            </div>
-          )}
         </div>
 
-        {/* Footer */}
-        <div className="px-6 py-4 border-t border-gray-100 dark:border-slate-800 flex gap-3 flex-shrink-0 bg-white dark:bg-slate-900">
-          <button
-            type="button"
-            onClick={handleClose}
-            className="flex-1 px-5 py-3 bg-gray-200 dark:bg-slate-700 text-gray-700 dark:text-gray-300 rounded-xl hover:bg-gray-300 dark:hover:bg-slate-600 transition-colors font-medium"
-          >
+        <DialogFooter className="gap-2 sm:gap-2">
+          <Button variant="outline" onClick={handleClose}>
             Đóng
-          </button>
+          </Button>
           {!payosQr && (
-            <button
-              type="button"
-              onClick={handleSubmit}
+            <Button
+              onClick={() => numericAmount >= minDepositAmount && generateQR()}
               disabled={numericAmount < minDepositAmount || isGenerating}
-              className={`flex-1 px-5 py-3 rounded-xl font-medium transition-all duration-300 ${
-                numericAmount >= minDepositAmount && !isGenerating
-                  ? "bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 text-white shadow-lg"
-                  : "bg-gray-300 dark:bg-slate-800 text-gray-500 dark:text-gray-600 cursor-not-allowed"
-              }`}
+              loading={isGenerating}
             >
-              {isGenerating ? "Đang tạo mã QR..." : "Tạo mã QR"}
-            </button>
+              <QrCode className="h-4 w-4" strokeWidth={1.75} />
+              Tạo mã QR thanh toán
+            </Button>
           )}
-        </div>
-      </div>
-    </div>,
-    document.body
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

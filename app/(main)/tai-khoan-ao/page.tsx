@@ -1,174 +1,134 @@
-import Link from 'next/link';
-import { APP_NAME } from '@/constants/app';
+import Link from "next/link";
+import { APP_NAME } from "@/constants/app";
+import { Button } from "@/app/components/ui/button";
+import { CheckCircle2, ArrowRight } from "lucide-react";
+
+const PRODUCT_GROUPS = [
+  {
+    title: "Tài khoản Shopee",
+    desc: "Tài khoản Shopee xác minh số điện thoại, hỗ trợ kèm cookie đăng nhập nhanh phục vụ mua sắm và vận hành gian hàng.",
+    points: [
+      "Xuất tài khoản tự động ngay sau khi thanh toán",
+      "Bảo hành đăng nhập lần đầu trong 24 giờ",
+      "Hỗ trợ tải xuống định dạng .txt và .csv",
+    ],
+  },
+  {
+    title: "Tài khoản TikTok",
+    desc: "Tài khoản TikTok Việt Nam và quốc tế: tài khoản cổ ngâm lâu, bật sẵn Live, Giỏ hàng và TikTok Ads.",
+    points: [
+      "Đầy đủ thông tin Email gốc khôi phục",
+      "Lịch sử hoạt động sạch, kiểm duyệt đầu vào",
+      "Thanh toán nhanh qua số dư ví QR 24/7",
+    ],
+  },
+  {
+    title: "Gmail & Hotmail cổ",
+    desc: "Tài khoản Gmail và Hotmail/Outlook chính hãng đã ngâm đủ thời gian, phục vụ đăng ký dịch vụ và vận hành marketing.",
+    points: [
+      "Định dạng chuẩn dễ tích hợp công cụ tự động",
+      "Cam kết độc bản, tự động khóa khỏi kho sau bán",
+      "Hỗ trợ đấu nối qua Developer API v1 cho đại lý",
+    ],
+  },
+  {
+    title: "Dịch vụ Tăng tương tác & Đặt đơn hộ",
+    desc: "Giải pháp tăng lượt theo dõi, lượt thích, lượt xem và đặt đơn hộ vận chuyển cho Shopee, Lazada, TikTok.",
+    points: [
+      "Nhiều máy chủ tốc độ rõ ràng để lựa chọn",
+      "Theo dõi tiến trình xử lý đơn trực tiếp",
+      "Hoàn tiền ví nếu máy chủ không thể thực hiện",
+    ],
+  },
+];
 
 export default function KeywordLandingPage() {
   return (
-    <div className="min-h-screen bg-white dark:bg-slate-950 text-gray-900 dark:text-gray-100">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-blue-600 to-indigo-700 text-white py-12">
-        <div className="max-w-4xl mx-auto px-4">
-          <h1 className="text-3xl md:text-5xl font-bold mb-4">
-            Hệ Thống Cung Cấp Tài Khoản Số - Shopee, TikTok, Gmail, Hotmail Uy Tín | {APP_NAME}
-          </h1>
-          <p className="text-lg md:text-xl text-blue-100 mb-6">
-            Nền tảng phân phối tài nguyên số tự động 24/7, kiểm duyệt chất lượng đầu vào nghiêm ngặt, bàn giao tức thì sau khi thanh toán.
-          </p>
-          <div className="flex flex-wrap gap-4">
-            <Link href="/" className="bg-white text-blue-600 px-8 py-3 rounded-xl font-semibold hover:bg-gray-100 transition shadow-md">
-              Mua Tài Khoản Ngay
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 space-y-8">
+      {/* Clean Header Block */}
+      <div className="rounded-xl border border-[#E2E8F0] bg-white p-6 sm:p-8 space-y-4">
+        <h1 className="text-2xl sm:text-3xl font-bold text-[#0F172A] leading-tight">
+          Hệ thống cung cấp tài khoản số Shopee, TikTok, Gmail, Hotmail — {APP_NAME}
+        </h1>
+        <p className="text-sm text-[#475569] leading-relaxed max-w-3xl">
+          Phân phối tài nguyên số tự động 24/7, niêm yết tồn kho thực tế, bàn giao tức thì sau thanh toán và bảo hành rõ ràng theo từng danh mục.
+        </p>
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <Button asChild>
+            <Link href="/">
+              Xem bảng giá & mua ngay
+              <ArrowRight className="h-4 w-4" strokeWidth={1.75} />
             </Link>
-            <Link href="/faq" className="border border-white text-white px-8 py-3 rounded-xl font-semibold hover:bg-blue-700 transition">
-              Câu Hỏi Thường Gặp
-            </Link>
-          </div>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/faq">Câu hỏi thường gặp</Link>
+          </Button>
         </div>
       </div>
 
-      {/* Main Content */}
-      <div className="max-w-4xl mx-auto px-4 py-12">
-        {/* What We Offer */}
-        <section className="mb-12">
-          <h2 className="text-2xl md:text-3xl font-bold mb-6 text-gray-900 dark:text-white">
-            Danh Mục Tài Nguyên Số Đang Cung Cấp
-          </h2>
-          <div className="grid md:grid-cols-2 gap-6">
-            <div className="bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-6 rounded-2xl">
-              <h3 className="text-xl font-bold text-blue-600 dark:text-blue-400 mb-3">Tài Khoản Shopee</h3>
-              <p className="text-gray-700 dark:text-gray-300 mb-4 text-sm leading-relaxed">
-                Tài khoản Shopee đã xác minh số điện thoại, hỗ trợ kèm cookie đăng nhập nhanh, phù hợp cho nhu cầu mua sắm và vận hành gian hàng.
-              </p>
-              <ul className="text-gray-600 dark:text-gray-400 space-y-2 text-sm">
-                <li>✓ Đơn giá cạnh tranh, chiết khấu nạp tiền hấp dẫn</li>
-                <li>✓ Bảo hành đăng nhập lần đầu trong 24 giờ</li>
-                <li>✓ Hệ thống xuất tài khoản tự động 24/7</li>
-                <li>✓ Hỗ trợ tải xuống định dạng TXT và Excel</li>
+      {/* Categories Overview */}
+      <section className="space-y-4">
+        <h2 className="text-base font-bold text-[#0F172A]">Danh mục tài nguyên đang cung cấp</h2>
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {PRODUCT_GROUPS.map((group) => (
+            <div
+              key={group.title}
+              className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-3"
+            >
+              <h3 className="text-sm font-bold text-[#0F172A]">{group.title}</h3>
+              <p className="text-xs text-[#475569] leading-relaxed">{group.desc}</p>
+              <ul className="space-y-1.5 pt-1 text-xs text-[#0F172A]">
+                {group.points.map((pt) => (
+                  <li key={pt} className="flex items-start gap-2">
+                    <CheckCircle2
+                      className="h-3.5 w-3.5 text-[#059669] shrink-0 mt-0.5"
+                      strokeWidth={1.75}
+                    />
+                    <span>{pt}</span>
+                  </li>
+                ))}
               </ul>
             </div>
+          ))}
+        </div>
+      </section>
 
-            <div className="bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-6 rounded-2xl">
-              <h3 className="text-xl font-bold text-blue-600 dark:text-blue-400 mb-3">Tài Khoản TikTok</h3>
-              <p className="text-gray-700 dark:text-gray-300 mb-4 text-sm leading-relaxed">
-                Đa dạng phân khúc tài khoản TikTok Việt Nam và quốc tế: tài khoản cổ ngâm lâu, tài khoản bật sẵn Live, Giỏ hàng và TikTok Ads.
-              </p>
-              <ul className="text-gray-600 dark:text-gray-400 space-y-2 text-sm">
-                <li>✓ Kèm thông tin Email gốc khôi phục đầy đủ</li>
-                <li>✓ Tài khoản có lịch sử hoạt động sạch, độ tin cậy cao</li>
-                <li>✓ Bảo hành 1 đổi 1 theo quy định trong 24 giờ</li>
-                <li>✓ Thanh toán tự động qua mã QR ngân hàng</li>
-              </ul>
+      {/* 4-Step Process */}
+      <section className="rounded-xl border border-[#E2E8F0] bg-white p-6 space-y-4">
+        <h2 className="text-base font-bold text-[#0F172A]">Quy trình giao dịch 4 bước</h2>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            {
+              step: "01",
+              title: "Đăng ký tài khoản",
+              desc: "Tạo tài khoản bằng Email và Số điện thoại trong 30 giây.",
+            },
+            {
+              step: "02",
+              title: "Nạp số dư ví",
+              desc: "Quét mã QR ngân hàng tự động 24/7, cộng thưởng tới 5%.",
+            },
+            {
+              step: "03",
+              title: "Chọn sản phẩm",
+              desc: "Lọc nền tảng, kiểm tra tồn kho thực tế và nhập số lượng cần mua.",
+            },
+            {
+              step: "04",
+              title: "Nhận dữ liệu ngay",
+              desc: "Sao chép 1 chạm hoặc tải file .txt / .csv tại Lịch sử mua hàng.",
+            },
+          ].map((item) => (
+            <div key={item.step} className="space-y-1.5">
+              <span className="inline-block rounded-md bg-[#ECFDF5] px-2 py-0.5 font-mono text-xs font-bold text-[#059669] tabular-nums">
+                Bước {item.step}
+              </span>
+              <h3 className="text-sm font-semibold text-[#0F172A]">{item.title}</h3>
+              <p className="text-xs text-[#475569] leading-relaxed">{item.desc}</p>
             </div>
-
-            <div className="bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-6 rounded-2xl">
-              <h3 className="text-xl font-bold text-blue-600 dark:text-blue-400 mb-3">Email Gmail & Hotmail Cổ</h3>
-              <p className="text-gray-700 dark:text-gray-300 mb-4 text-sm leading-relaxed">
-                Tài khoản Gmail và Hotmail/Outlook chính hãng đã ngâm đủ thời gian, hạn chế xác minh lại, phục vụ đăng ký dịch vụ và маркетинг.
-              </p>
-              <ul className="text-gray-600 dark:text-gray-400 space-y-2 text-sm">
-                <li>✓ Định dạng chuẩn dễ dàng tích hợp công cụ tự động</li>
-                <li>✓ Cam kết tài khoản độc bản, xóa khỏi kho sau khi bán</li>
-                <li>✓ Không giới hạn số lượng mua mỗi đơn</li>
-                <li>✓ Hỗ trợ kết nối qua Developer API cho đại lý</li>
-              </ul>
-            </div>
-
-            <div className="bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 p-6 rounded-2xl">
-              <h3 className="text-xl font-bold text-blue-600 dark:text-blue-400 mb-3">Dịch Vụ Tăng Tương Tác & Đặt Đơn</h3>
-              <p className="text-gray-700 dark:text-gray-300 mb-4 text-sm leading-relaxed">
-                Giải pháp tăng lượt theo dõi (Follow), lượt thích (Like), lượt xem cho gian hàng Shopee, Lazada và kênh TikTok an toàn, tự nhiên.
-              </p>
-              <ul className="text-gray-600 dark:text-gray-400 space-y-2 text-sm">
-                <li>✓ Nhiều máy chủ tốc độ cao để lựa chọn</li>
-                <li>✓ Theo dõi trạng thái xử lý đơn hàng trực quan</li>
-                <li>✓ Hoàn tiền tự động nếu đơn hàng không thể thực hiện</li>
-                <li>✓ Đội ngũ kỹ thuật hỗ trợ xuyên suốt 24/7</li>
-              </ul>
-            </div>
-          </div>
-        </section>
-
-        {/* Why Choose Us */}
-        <section className="mb-12">
-          <h2 className="text-2xl md:text-3xl font-bold mb-6 text-gray-900 dark:text-white">
-            Ưu Điểm Khi Giao Dịch Tại {APP_NAME}
-          </h2>
-          <div className="grid md:grid-cols-3 gap-6">
-            <div className="text-center p-6 bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-2xl">
-              <div className="text-3xl font-bold text-blue-600 dark:text-blue-400 mb-2">Uy Tín</div>
-              <h3 className="text-lg font-bold mb-2">Bảo Hành Rõ Ràng</h3>
-              <p className="text-gray-600 dark:text-gray-400 text-sm">
-                Bảo hành 1 đổi 1 hoặc hoàn tiền vào ví trong 24 giờ đối với mọi tài khoản bị lỗi đăng nhập lần đầu hoặc sai mô tả.
-              </p>
-            </div>
-            <div className="text-center p-6 bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-2xl">
-              <div className="text-3xl font-bold text-blue-600 dark:text-blue-400 mb-2">24/7</div>
-              <h3 className="text-lg font-bold mb-2">Nạp & Mua Tự Động</h3>
-              <p className="text-gray-600 dark:text-gray-400 text-sm">
-                Tích hợp cổng thanh toán tự động PayOS, cộng số dư chỉ sau 10–30 giây kể cả ban đêm hay ngày nghỉ lễ.
-              </p>
-            </div>
-            <div className="text-center p-6 bg-gray-50 dark:bg-slate-900 border border-gray-200 dark:border-slate-800 rounded-2xl">
-              <div className="text-3xl font-bold text-blue-600 dark:text-blue-400 mb-2">Bảo Mật</div>
-              <h3 className="text-lg font-bold mb-2">Tài Nguyên Độc Bản</h3>
-              <p className="text-gray-600 dark:text-gray-400 text-sm">
-                Mỗi tài khoản chỉ được bán duy nhất một lần, mã hóa an toàn trong cơ sở dữ liệu và xuất file nhanh chóng.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Process */}
-        <section className="mb-12">
-          <h2 className="text-2xl md:text-3xl font-bold mb-6 text-gray-900 dark:text-white">
-            Quy Trình Mua Tài Khoản 4 Bước
-          </h2>
-          <div className="grid sm:grid-cols-2 md:grid-cols-4 gap-6">
-            <div className="text-center p-4">
-              <div className="w-12 h-12 bg-blue-600 text-white rounded-full flex items-center justify-center mx-auto mb-3 text-xl font-bold">
-                1
-              </div>
-              <h3 className="font-bold mb-2">Đăng Ký & Đăng Nhập</h3>
-              <p className="text-gray-600 dark:text-gray-400 text-sm">Tạo tài khoản miễn phí chỉ trong 30 giây bằng Email và Số điện thoại.</p>
-            </div>
-
-            <div className="text-center p-4">
-              <div className="w-12 h-12 bg-blue-600 text-white rounded-full flex items-center justify-center mx-auto mb-3 text-xl font-bold">
-                2
-              </div>
-              <h3 className="font-bold mb-2">Nạp Tiền Vào Ví</h3>
-              <p className="text-gray-600 dark:text-gray-400 text-sm">Quét mã QR ngân hàng tự động và nhận thêm tới 5% khuyến mãi nạp tiền.</p>
-            </div>
-
-            <div className="text-center p-4">
-              <div className="w-12 h-12 bg-blue-600 text-white rounded-full flex items-center justify-center mx-auto mb-3 text-xl font-bold">
-                3
-              </div>
-              <h3 className="font-bold mb-2">Chọn Sản Phẩm</h3>
-              <p className="text-gray-600 dark:text-gray-400 text-sm">Chọn danh mục tài khoản cần mua, nhập số lượng và xác nhận thanh toán.</p>
-            </div>
-
-            <div className="text-center p-4">
-              <div className="w-12 h-12 bg-blue-600 text-white rounded-full flex items-center justify-center mx-auto mb-3 text-xl font-bold">
-                4
-              </div>
-              <h3 className="font-bold mb-2">Nhận Tài Khoản Ngay</h3>
-              <p className="text-gray-600 dark:text-gray-400 text-sm">Sao chép trực tiếp trên màn hình hoặc tải file TXT / Excel trong Lịch sử mua hàng.</p>
-            </div>
-          </div>
-        </section>
-
-        {/* CTA */}
-        <section className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-slate-900 dark:to-slate-800 border border-blue-200 dark:border-slate-700 p-8 rounded-2xl text-center">
-          <h2 className="text-2xl md:text-3xl font-bold mb-3 text-gray-900 dark:text-white">
-            Sẵn Sàng Trải Nghiệm Dịch Vụ Tại {APP_NAME}?
-          </h2>
-          <p className="text-gray-600 dark:text-gray-400 mb-6">
-            Khám phá ngay danh sách sản phẩm đang có sẵn trong kho với mức giá tốt nhất.
-          </p>
-          <Link href="/" className="inline-block bg-blue-600 text-white px-8 py-3.5 rounded-xl font-bold hover:bg-blue-700 transition shadow-lg">
-            Xem Bảng Giá Tài Khoản
-          </Link>
-        </section>
-      </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

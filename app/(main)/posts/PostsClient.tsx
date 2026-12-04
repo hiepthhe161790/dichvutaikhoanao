@@ -1,9 +1,21 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { CalendarIcon, UserIcon, TagIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
+import { Calendar, User, Search, BookOpen, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { Input } from "@/app/components/ui/input";
+import { Button } from "@/app/components/ui/button";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/app/components/ui/select";
 
 interface Post {
   _id: string;
@@ -39,7 +51,7 @@ export default function PostsClient({
   const [posts, setPosts] = useState<Post[]>(initialPosts);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
   const [pagination, setPagination] = useState<Pagination | null>(initialPagination);
   const [categories] = useState<string[]>(initialCategories);
@@ -65,7 +77,7 @@ export default function PostsClient({
         limit: "12",
       });
 
-      if (categoryParam) {
+      if (categoryParam && categoryParam !== "all") {
         params.append("category", categoryParam);
       }
 
@@ -84,9 +96,7 @@ export default function PostsClient({
       setPagination(data.pagination);
     } catch (error: any) {
       console.error("Error fetching posts:", error);
-      toast.error("Lỗi", {
-        description: "Không thể tải bài viết",
-      });
+      toast.error(error.message || "Không thể tải bài viết");
     } finally {
       setLoading(false);
     }
@@ -101,172 +111,177 @@ export default function PostsClient({
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString("vi-VN", {
       year: "numeric",
-      month: "long",
-      day: "numeric",
+      month: "2-digit",
+      day: "2-digit",
     });
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-slate-900 dark:to-slate-800 py-12 px-4">
-      <div className="max-w-7xl mx-auto">
-        {/* Header */}
-        <div className="text-center mb-12">
-          <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-4">
-            Bài viết
-          </h1>
-          <p className="text-lg text-gray-600 dark:text-gray-400 mb-8">
-            Cập nhật tin tức và kiến thức về dịch vụ của chúng tôi
+    <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+      {/* Header & Filter Bar */}
+      <div className="flex flex-col gap-4 rounded-xl border border-[#E2E8F0] bg-white p-5 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <h1 className="text-lg font-bold text-[#0F172A]">Tin tức & Hướng dẫn sử dụng</h1>
+          <p className="mt-0.5 text-xs text-[#475569]">
+            Kiến thức vận hành tài khoản số, mẹo bảo mật và thông báo cập nhật từ hệ thống.
           </p>
+        </div>
 
-          {/* Search and Filter */}
-          <div className="flex flex-col sm:flex-row gap-4 max-w-2xl mx-auto mb-8">
-            <form onSubmit={handleSearch} className="flex-1 relative">
-              <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Tìm kiếm bài viết..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-3 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </form>
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+          <form onSubmit={handleSearch} className="relative w-full sm:w-64">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#94A3B8]"
+              strokeWidth={1.75}
+            />
+            <Input
+              type="text"
+              placeholder="Tìm bài viết..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9"
+            />
+          </form>
 
-            <select
+          <div className="w-full sm:w-44">
+            <Select
               value={selectedCategory}
-              onChange={(e) => {
-                setSelectedCategory(e.target.value);
+              onValueChange={(value) => {
+                setSelectedCategory(value);
                 setCurrentPage(1);
               }}
-              className="px-4 py-3 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
-              <option value="">Tất cả danh mục</option>
-              {categories.map((category) => (
-                <option key={category} value={category}>
-                  {category === "general" ? "Chung" : category}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger>
+                <SelectValue placeholder="Tất cả chuyên mục" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Tất cả chuyên mục</SelectItem>
+                {categories.map((category) => (
+                  <SelectItem key={category} value={category}>
+                    {category === "general" ? "Chung" : category}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         </div>
-
-        {/* Posts Grid Container */}
-        <div className={`transition-opacity duration-300 ${loading ? "opacity-50 pointer-events-none" : "opacity-100"}`}>
-          {posts.length === 0 ? (
-            <div className="text-center py-12">
-              <p className="text-gray-500 dark:text-gray-400">
-                {searchQuery || selectedCategory ? "Không tìm thấy bài viết phù hợp" : "Chưa có bài viết nào"}
-              </p>
-            </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 mb-12">
-                {posts.map((post) => (
-                  <article
-                    key={post._id}
-                    className="bg-white dark:bg-slate-800 rounded-xl shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden group"
-                  >
-                    {post.image && (
-                      <div className="aspect-video overflow-hidden">
-                        <img
-                          src={post.image}
-                          alt={post.title}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
-                      </div>
-                    )}
-
-                    <div className="p-6">
-                      <div className="flex items-center gap-4 text-sm text-gray-500 dark:text-gray-400 mb-3">
-                        <div className="flex items-center gap-1">
-                          <UserIcon className="w-4 h-4" />
-                          <span>{post.author}</span>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <CalendarIcon className="w-4 h-4" />
-                          <span>{formatDate(post.publishedAt)}</span>
-                        </div>
-                      </div>
-
-                      <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-3 group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors line-clamp-2">
-                        <Link href={`/posts/${post.slug}`}>{post.title}</Link>
-                      </h2>
-
-                      <p className="text-gray-600 dark:text-gray-300 mb-4 line-clamp-3">{post.excerpt}</p>
-
-                      <div className="flex items-center justify-between">
-                        <div className="flex flex-wrap gap-2">
-                          {post.tags.slice(0, 2).map((tag) => (
-                            <span
-                              key={tag}
-                              className="inline-flex items-center gap-1 px-2 py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-800 dark:text-blue-300 text-xs rounded-full"
-                            >
-                              <TagIcon className="w-3 h-3" />
-                              {tag}
-                            </span>
-                          ))}
-                          {post.tags.length > 2 && (
-                            <span className="text-xs text-gray-500 dark:text-gray-400">
-                              +{post.tags.length - 2}
-                            </span>
-                          )}
-                        </div>
-
-                        <Link
-                          href={`/posts/${post.slug}`}
-                          className="text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 font-medium text-sm"
-                        >
-                          Đọc thêm →
-                        </Link>
-                      </div>
-                    </div>
-                  </article>
-                ))}
-              </div>
-
-              {/* Pagination */}
-              {pagination && pagination.totalPages > 1 && (
-                <div className="flex items-center justify-center gap-2">
-                  <button
-                    onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-                    disabled={currentPage === 1}
-                    className="px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors"
-                  >
-                    Trước
-                  </button>
-
-                  {Array.from({ length: Math.min(5, pagination.totalPages) }, (_, i) => {
-                    const pageNum = currentPage - 2 + i;
-                    if (pageNum > 0 && pageNum <= pagination.totalPages) {
-                      return (
-                        <button
-                          key={pageNum}
-                          onClick={() => setCurrentPage(pageNum)}
-                          className={`px-4 py-2 rounded-lg font-medium transition-colors ${
-                            currentPage === pageNum
-                              ? "bg-blue-600 text-white"
-                              : "border border-gray-300 dark:border-slate-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-700"
-                          }`}
-                        >
-                          {pageNum}
-                        </button>
-                      );
-                    }
-                    return null;
-                  })}
-
-                  <button
-                    onClick={() => setCurrentPage(Math.min(pagination.totalPages, currentPage + 1))}
-                    disabled={currentPage === pagination.totalPages}
-                    className="px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors"
-                  >
-                    Sau
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
       </div>
+
+      {/* Posts Grid */}
+      {loading ? (
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {[...Array(6)].map((_, idx) => (
+            <Skeleton key={idx} className="h-64 w-full rounded-xl" />
+          ))}
+        </div>
+      ) : posts.length === 0 ? (
+        <EmptyState
+          icon={BookOpen}
+          title={
+            searchQuery || selectedCategory !== "all"
+              ? "Không tìm thấy bài viết phù hợp"
+              : "Chưa có bài viết nào được xuất bản"
+          }
+          description="Thử điều chỉnh từ khóa tìm kiếm hoặc chọn chuyên mục khác."
+          action={
+            searchQuery || selectedCategory !== "all" ? (
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setSearchQuery("");
+                  setSelectedCategory("all");
+                  setCurrentPage(1);
+                  fetchPosts(1, "all", "");
+                }}
+              >
+                Xem tất cả bài viết
+              </Button>
+            ) : undefined
+          }
+        />
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {posts.map((post) => (
+              <article
+                key={post._id}
+                className="flex flex-col justify-between overflow-hidden rounded-xl border border-[#E2E8F0] bg-white transition-colors hover:border-[#CBD5E1]"
+              >
+                <div>
+                  {post.image && (
+                    <Link href={`/posts/${post.slug}`} className="block aspect-video overflow-hidden border-b border-[#E2E8F0] bg-[#F8FAFC]">
+                      <img
+                        src={post.image}
+                        alt={post.title}
+                        className="h-full w-full object-cover"
+                      />
+                    </Link>
+                  )}
+
+                  <div className="p-5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs text-[#475569]">
+                      <Badge variant="secondary">
+                        {post.category === "general" ? "Chung" : post.category}
+                      </Badge>
+                      <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                        <Calendar className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        {formatDate(post.publishedAt)}
+                      </span>
+                    </div>
+
+                    <h2 className="text-base font-bold text-[#0F172A] line-clamp-2 hover:text-[#059669] transition-colors">
+                      <Link href={`/posts/${post.slug}`}>{post.title}</Link>
+                    </h2>
+
+                    <p className="text-xs text-[#475569] leading-relaxed line-clamp-3">
+                      {post.excerpt}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between border-t border-[#E2E8F0] px-5 py-3 text-xs">
+                  <span className="inline-flex items-center gap-1 text-[#475569]">
+                    <User className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    {post.author}
+                  </span>
+                  <Link
+                    href={`/posts/${post.slug}`}
+                    className="inline-flex items-center gap-1 font-semibold text-[#059669] hover:underline"
+                  >
+                    Đọc tiếp
+                    <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  </Link>
+                </div>
+              </article>
+            ))}
+          </div>
+
+          {pagination && pagination.totalPages > 1 && (
+            <div className="flex items-center justify-between rounded-xl border border-[#E2E8F0] bg-white px-4 py-3">
+              <span className="font-mono text-xs text-[#475569] tabular-nums">
+                Trang {currentPage} / {pagination.totalPages}
+              </span>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
+                  disabled={currentPage === 1}
+                >
+                  Trước
+                </Button>
+                <Button
+                  variant="outline"
+                  size="xs"
+                  onClick={() => setCurrentPage(Math.min(pagination.totalPages, currentPage + 1))}
+                  disabled={currentPage === pagination.totalPages}
+                >
+                  Tiếp
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

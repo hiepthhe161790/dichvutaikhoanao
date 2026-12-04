@@ -1,7 +1,10 @@
 "use client";
 
-import { CheckCircleIcon, PhoneIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import { CheckCircle2, PhoneCall, AlertTriangle } from "lucide-react";
 import { useSettingsContext } from "@/lib/context/SettingsContext";
+import { Badge } from "@/app/components/ui/badge";
+import { Button } from "@/app/components/ui/button";
+import { Skeleton } from "@/app/components/ui/skeleton";
 
 export function BankStatusAlert() {
   const { settings, loading } = useSettingsContext();
@@ -10,69 +13,55 @@ export function BankStatusAlert() {
   const zaloLink = zaloPhone ? `https://zalo.me/${zaloPhone}` : "https://zalo.me";
 
   return (
-    <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-sm rounded-2xl shadow-xl border border-gray-200/50 dark:border-slate-700/50 p-6 space-y-6">
-      <h3 className="text-lg font-bold text-gray-900 dark:text-white flex items-center gap-2">
+    <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-4">
+      <div className="flex items-center justify-between gap-2 border-b border-[#E2E8F0] pb-3">
+        <h3 className="text-sm font-bold text-[#0F172A]">Quy định chuyển khoản</h3>
         {loading ? (
-          <div className="w-5 h-5 bg-gray-200 dark:bg-slate-700 rounded-full animate-pulse"></div>
+          <Skeleton className="h-5 w-24" />
         ) : isAutoOnline ? (
-          <CheckCircleIcon className="w-5 h-5 text-green-600 dark:text-green-400" />
+          <Badge variant="success">Cổng tự động hoạt động</Badge>
         ) : (
-          <ExclamationTriangleIcon className="w-5 h-5 text-yellow-600 dark:text-yellow-400" />
+          <Badge variant="warning">Tự động bảo trì</Badge>
         )}
-        Lưu ý nạp tiền
-        {loading ? (
-          <span className="ml-auto w-24 h-5 bg-gray-200 dark:bg-slate-700 rounded-full animate-pulse"></span>
-        ) : isAutoOnline ? (
-          <span className="ml-auto inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-green-50 text-green-700 dark:bg-green-950/30 dark:text-green-400 border border-green-200 dark:border-green-800">
-            <span className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></span>
-            HỆ THỐNG ONLINE
-          </span>
-        ) : (
-          <span className="ml-auto inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-yellow-50 text-yellow-700 dark:bg-yellow-950/30 dark:text-yellow-400 border border-yellow-200 dark:border-yellow-800">
-            <span className="w-1.5 h-1.5 bg-yellow-500 rounded-full animate-pulse"></span>
-            TỰ ĐỘNG BẢO TRÌ
-          </span>
-        )}
-      </h3>
-
-      {/* Instructions */}
-      <div className="space-y-3 text-xs text-gray-600 dark:text-gray-400">
-        <p className="flex items-start gap-2">
-          <span className="text-green-600 dark:text-green-400 mt-0.5 flex-shrink-0">✓</span>
-          <span>Vui lòng chuyển khoản <strong className="text-green-700 dark:text-green-300 font-semibold">CHÍNH XÁC SỐ TIỀN</strong> và <strong className="text-green-700 dark:text-green-300 font-semibold">NỘI DUNG</strong> trong hóa đơn.</span>
-        </p>
-        <p className="flex items-start gap-2">
-          <span className="text-green-600 dark:text-green-400 mt-0.5 flex-shrink-0">✓</span>
-          <span>Hệ thống cộng tiền tự động sau <strong className="text-green-700 dark:text-green-300 font-semibold">5-30 giây</strong> khi giao dịch thành công.</span>
-        </p>
-        <p className="flex items-start gap-2">
-          <span className="text-green-600 dark:text-green-400 mt-0.5 flex-shrink-0">✓</span>
-          <span>Nếu sau 5 phút chưa được cộng tiền, vui lòng liên hệ bộ phận hỗ trợ.</span>
-        </p>
-        <p className="flex items-start gap-2">
-          <span className="text-green-600 dark:text-green-400 mt-0.5 flex-shrink-0">✓</span>
-          <span>Không chuyển khoản qua ví điện tử để tránh bị ghi sai nội dung.</span>
-        </p>
       </div>
 
-      {/* Zalo Support */}
-      <a
-        href={zaloLink}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="w-full inline-flex items-center justify-center gap-2 px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold transition-all shadow-md hover:shadow-lg text-sm"
-      >
-        <PhoneIcon className="w-4 h-4" />
-        Liên hệ hỗ trợ Zalo
-      </a>
+      <ul className="space-y-2.5 text-xs text-[#475569] leading-relaxed">
+        <li className="flex items-start gap-2">
+          <CheckCircle2 className="h-4 w-4 text-[#059669] shrink-0 mt-0.5" strokeWidth={1.75} />
+          <span>
+            Chuyển khoản <strong className="text-[#0F172A]">đúng số tiền</strong> và{" "}
+            <strong className="text-[#0F172A]">đúng nội dung chuyển khoản</strong> hiển thị trên mã QR.
+          </span>
+        </li>
+        <li className="flex items-start gap-2">
+          <CheckCircle2 className="h-4 w-4 text-[#059669] shrink-0 mt-0.5" strokeWidth={1.75} />
+          <span>
+            Cổng tự động PayOS ghi nhận và cộng số dư trong vòng{" "}
+            <strong className="text-[#0F172A] font-mono tabular-nums">10–30 giây</strong>.
+          </span>
+        </li>
+        <li className="flex items-start gap-2">
+          <CheckCircle2 className="h-4 w-4 text-[#059669] shrink-0 mt-0.5" strokeWidth={1.75} />
+          <span>
+            Nếu quá 5 phút chưa cập nhật số dư, vui lòng gửi mã hóa đơn cho bộ phận hỗ trợ.
+          </span>
+        </li>
+      </ul>
 
-      {/* Warning Box */}
-      <div className="flex items-start gap-2.5 p-3.5 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900 rounded-xl">
-        <ExclamationTriangleIcon className="w-4 h-4 text-red-600 dark:text-red-400 flex-shrink-0 mt-0.5" />
-        <p className="text-xs text-red-600 dark:text-red-400 leading-relaxed">
-          <strong className="font-semibold">Cảnh báo:</strong> Chúng tôi chỉ hỗ trợ nạp qua chuyển khoản ngân hàng (PayOS & Thủ công). Không hỗ trợ nạp trực tiếp qua ví điện tử MOMO, ViettelPay hay ZaloPay.
-        </p>
+      <div className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-red-700 leading-relaxed">
+        <AlertTriangle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+        <span>
+          <strong className="font-semibold text-red-800">Lưu ý:</strong> Vui lòng quét QR bằng{" "}
+          <strong>ứng dụng Ngân hàng</strong>. Hạn chế chuyển từ ví điện tử trung gian để tránh bị tự động sửa nội dung chuyển khoản.
+        </span>
       </div>
+
+      <Button asChild variant="outline" className="w-full">
+        <a href={zaloLink} target="_blank" rel="noopener noreferrer">
+          <PhoneCall className="h-4 w-4" strokeWidth={1.75} />
+          Liên hệ hỗ trợ Zalo
+        </a>
+      </Button>
     </div>
   );
 }

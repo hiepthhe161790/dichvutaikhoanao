@@ -1,15 +1,15 @@
 "use client";
 
-import {
-  EyeIcon,
-  DocumentArrowDownIcon,
-  DocumentChartBarIcon,
-} from "@heroicons/react/24/outline";
+import { Eye, Copy, Download, FileSpreadsheet } from "lucide-react";
 import type { HistoryItem } from "../page";
+import { TableCell, TableRow } from "@/app/components/ui/table";
+import { Badge } from "@/app/components/ui/badge";
+import { Button } from "@/app/components/ui/button";
 
 interface HistoryRowProps {
   item: HistoryItem;
   onViewDetail: (id: string) => void;
+  onCopyAll: (id: string) => void;
   onDownloadTxt: (id: string) => void;
   onDownloadExcel: (id: string) => void;
 }
@@ -17,97 +17,86 @@ interface HistoryRowProps {
 export function HistoryRow({
   item,
   onViewDetail,
+  onCopyAll,
   onDownloadTxt,
   onDownloadExcel,
 }: HistoryRowProps) {
+  const hasAccounts = Boolean(item.accounts && item.accounts.length > 0);
+
   return (
-    <tr className="border-b border-gray-200 dark:border-slate-700 hover:bg-blue-50/40 dark:hover:bg-slate-800/60 transition-colors">
-      {/* # Column */}
-      <td className="px-4 py-4 text-gray-900 dark:text-gray-100 font-semibold text-sm">
+    <TableRow>
+      <TableCell className="font-mono text-xs text-[#475569] tabular-nums">
         {item.index}
-      </td>
+      </TableCell>
 
-      {/* Transaction ID Column */}
-      <td className="px-4 py-4">
-        <div className="px-3 py-1 bg-gray-100 dark:bg-slate-800 rounded-lg inline-block border border-gray-200 dark:border-slate-700">
-          <span className="text-gray-900 dark:text-gray-100 font-mono text-sm font-medium">
-            {item.transactionId}
-          </span>
-        </div>
-      </td>
+      <TableCell>
+        <span className="rounded-md border border-[#E2E8F0] bg-[#F8FAFC] px-2 py-0.5 font-mono text-xs font-semibold text-[#0F172A] tabular-nums">
+          {item.transactionId}
+        </span>
+      </TableCell>
 
-      {/* Product Column */}
-      <td className="px-4 py-4">
-        <p className="text-blue-700 dark:text-blue-400 font-medium max-w-md">
+      <TableCell className="max-w-xs">
+        <p className="truncate font-medium text-[#0F172A]" title={item.product}>
           {item.product}
         </p>
-      </td>
+      </TableCell>
 
-      {/* Quantity Column */}
-      <td className="px-4 py-4 text-center">
-        <span className="px-3 py-1 bg-purple-50 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400 rounded-lg border border-purple-200 dark:border-purple-700 font-bold text-sm inline-block">
-          {item.quantity}
-        </span>
-      </td>
+      <TableCell className="text-right font-mono text-xs font-semibold text-[#0F172A] tabular-nums">
+        {item.quantity.toLocaleString("vi-VN")}
+      </TableCell>
 
-      {/* Payment Column */}
-      <td className="px-4 py-4 text-center">
-        <div className="inline-flex items-center px-3 py-1 bg-green-50 dark:bg-green-900/30 rounded-lg border border-green-300 dark:border-green-700">
-          <span className="text-green-700 dark:text-green-400 font-bold text-sm">
-            {item.paid.toLocaleString("vi-VN")} đ
-          </span>
-        </div>
-      </td>
+      <TableCell className="text-right font-mono text-xs font-bold text-[#059669] tabular-nums">
+        {item.paid.toLocaleString("vi-VN")}đ
+      </TableCell>
 
-      {/* Status Column */}
-      <td className="px-4 py-4 text-center">
-        <span className="px-3 py-1 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400 rounded-lg border border-emerald-200 dark:border-emerald-700 font-semibold text-xs inline-block">
-          {item.timeLeft}
-        </span>
-      </td>
+      <TableCell className="text-center">
+        <Badge variant="success">{item.timeLeft}</Badge>
+      </TableCell>
 
-      {/* Created At Column */}
-      <td className="px-4 py-4">
-        <span className="text-gray-600 dark:text-gray-400 text-sm">
-          {item.createdAt}
-        </span>
-      </td>
+      <TableCell className="font-mono text-xs text-[#475569] tabular-nums">
+        {item.createdAt}
+      </TableCell>
 
-      {/* Actions Column */}
-      <td className="px-4 py-4">
-        <div className="flex gap-2 flex-wrap">
-          <button
-            onClick={() => onViewDetail(item.id)}
-            className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition text-xs font-medium shadow-sm flex items-center gap-1"
-            title="Xem danh sách tài khoản"
-          >
-            <EyeIcon className="w-4 h-4" />
-            <span>Xem nick</span>
-          </button>
+      <TableCell className="text-right">
+        <div className="inline-flex items-center justify-end gap-1.5">
+          <Button variant="default" size="xs" onClick={() => onViewDetail(item.id)}>
+            <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Xem tài khoản
+          </Button>
 
-          {item.accounts && item.accounts.length > 0 && (
-            <button
-              onClick={() => onDownloadTxt(item.id)}
-              className="px-3 py-1.5 bg-slate-700 hover:bg-slate-800 text-white rounded-lg transition text-xs font-medium shadow-sm flex items-center gap-1"
-              title="Tải file TXT"
-            >
-              <DocumentArrowDownIcon className="w-4 h-4" />
-              <span>TXT</span>
-            </button>
-          )}
-
-          {item.accounts && item.accounts.length > 0 && (
-            <button
-              onClick={() => onDownloadExcel(item.id)}
-              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg transition text-xs font-medium shadow-sm flex items-center gap-1"
-              title="Tải file Excel (CSV)"
-            >
-              <DocumentChartBarIcon className="w-4 h-4" />
-              <span>Excel</span>
-            </button>
+          {hasAccounts && (
+            <>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => onCopyAll(item.id)}
+                title="Sao chép toàn bộ tài khoản"
+              >
+                <Copy className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Copy
+              </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => onDownloadTxt(item.id)}
+                title="Tải file TXT"
+              >
+                <Download className="h-3.5 w-3.5" strokeWidth={1.75} />
+                .txt
+              </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => onDownloadExcel(item.id)}
+                title="Tải file CSV / Excel"
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" strokeWidth={1.75} />
+                .csv
+              </Button>
+            </>
           )}
         </div>
-      </td>
-    </tr>
+      </TableCell>
+    </TableRow>
   );
 }

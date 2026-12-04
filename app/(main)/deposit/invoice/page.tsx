@@ -1,12 +1,39 @@
-'use client';
+"use client";
 
-import React, { useState, useEffect } from 'react';
-import Link from 'next/link';
-import { useAuth } from '@/lib/hooks/useAuth';
-import { EyeIcon, ClockIcon, CheckCircleIcon, XCircleIcon, ArrowsRightLeftIcon } from '@heroicons/react/24/outline';
-import { DepositModal } from '../components/DepositModal';
-import { ProtectedRoute } from '@/lib/components/ProtectedRoute';
-import { useAuthContext } from '@/lib/context/AuthContext';
+import React, { useState, useEffect } from "react";
+import Link from "next/link";
+import { useAuth } from "@/lib/hooks/useAuth";
+import {
+  Eye,
+  Wallet,
+  CreditCard,
+  FileText,
+  ArrowLeftRight,
+  QrCode,
+  AlertCircle,
+} from "lucide-react";
+import { DepositModal } from "../components/DepositModal";
+import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
+import { useAuthContext } from "@/lib/context/AuthContext";
+import { Button } from "@/app/components/ui/button";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/app/components/ui/table";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/app/components/ui/dialog";
 
 interface Invoice {
   _id: string;
@@ -14,7 +41,7 @@ interface Invoice {
   amount: number;
   bonus: number;
   totalAmount: number;
-  status: 'pending' | 'completed' | 'failed' | 'expired';
+  status: "pending" | "completed" | "failed" | "expired";
   description: string;
   paymentMethod: string;
   createdAt: string;
@@ -36,13 +63,23 @@ interface InvoiceResponse {
   error?: string;
 }
 
+const STATUS_MAP: Record<
+  string,
+  { label: string; variant: "warning" | "success" | "destructive" | "secondary" }
+> = {
+  pending: { label: "Chờ thanh toán", variant: "warning" },
+  completed: { label: "Đã thanh toán", variant: "success" },
+  failed: { label: "Thất bại", variant: "destructive" },
+  expired: { label: "Đã hết hạn", variant: "secondary" },
+};
+
 export default function InvoicePage() {
   const { user } = useAuth();
   const { refreshBalance } = useAuthContext();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState<string>("");
   const [page, setPage] = useState(1);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [pagination, setPagination] = useState({
@@ -61,28 +98,26 @@ export default function InvoicePage() {
       setLoading(true);
       setError(null);
 
-      // Don't send userId - middleware header x-user-id is used by backend
       const params = new URLSearchParams({
         page: selectedPage.toString(),
-        limit: '10',
+        limit: "10",
       });
 
       if (status) {
-        params.append('status', status);
+        params.append("status", status);
       }
 
       const response = await fetch(`/api/invoices?${params}`);
       const result: InvoiceResponse = await response.json();
 
       if (!response.ok) {
-        throw new Error(result.error || 'Failed to fetch invoices');
+        throw new Error(result.error || "Không thể tải danh sách hóa đơn");
       }
 
       setInvoices(result.data || []);
       setPagination(result.pagination || { page: 1, limit: 10, total: 0, pages: 0 });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
-      console.error('Fetch invoices error:', err);
+      setError(err instanceof Error ? err.message : "Đã xảy ra lỗi tải hóa đơn");
     } finally {
       setLoading(false);
     }
@@ -106,442 +141,330 @@ export default function InvoicePage() {
   };
 
   const handlePaymentSuccess = async () => {
-    // Direct balance refresh from API and reload invoices
-    console.log('💳 Payment success callback, refreshing balance...');
     try {
       await refreshBalance();
-      console.log('✅ Balance refreshed successfully');
-    } catch (error) {
-      console.error('❌ Error refreshing balance:', error);
-      throw error;
+    } catch (err) {
+      console.error("Error refreshing balance:", err);
+      throw err;
     }
   };
 
-  const getStatusBadge = (status: string) => {
-    const badges = {
-      pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-      completed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-      failed: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
-      expired: 'bg-gray-100 text-gray-800 dark:bg-gray-900/30 dark:text-gray-400',
-    };
-    return badges[status as keyof typeof badges] || badges.pending;
+  const methodLabel = (method: string) => {
+    if (method === "payos") return "PayOS tự động";
+    if (method === "manual") return "VietQR thủ công";
+    return method;
   };
-
-  const getStatusText = (status: string) => {
-    const texts = {
-      pending: 'Chờ thanh toán',
-      completed: 'Đã thanh toán',
-      failed: 'Thanh toán thất bại',
-      expired: 'Đã hết hạn',
-    };
-    return texts[status as keyof typeof texts] || status;
-  };
-
-  const getStatusIcon = (status: string) => {
-    const icons = {
-      pending: <ClockIcon className="w-4 h-4" />,
-      completed: <CheckCircleIcon className="w-4 h-4" />,
-      failed: <XCircleIcon className="w-4 h-4" />,
-      expired: <ClockIcon className="w-4 h-4" />,
-    };
-    return icons[status as keyof typeof icons] || icons.pending;
-  };
-
-  if (loading && invoices.length === 0) {
-    return (
-      <div className="p-6">
-        <div className="animate-pulse">
-          <div className="h-8 bg-gray-200 dark:bg-slate-700 rounded w-64 mb-4"></div>
-          <div className="h-4 bg-gray-200 dark:bg-slate-700 rounded w-96 mb-6"></div>
-          <div className="space-y-4">
-            {[...Array(5)].map((_, i) => (
-              <div key={i} className="h-16 bg-gray-200 dark:bg-slate-700 rounded"></div>
-            ))}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div className="p-6">
-        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
-          <p className="text-red-600 dark:text-red-400">Lỗi: {error}</p>
-        </div>
-      </div>
-    );
-  }
 
   return (
     <ProtectedRoute>
-      <div className="p-6">
-        <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+        {/* Header & Wallet Sub-navigation */}
+        <div className="flex flex-col gap-4 rounded-xl border border-[#E2E8F0] bg-white p-5 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Hoá đơn nạp tiền</h1>
-            <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-              Danh sách và chi tiết các hoá đơn nạp tiền của bạn.
-            </p>
-          </div>
-          <Link
-            href="/deposit/transactions"
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium shadow-sm transition"
-          >
-            <ArrowsRightLeftIcon className="w-4 h-4" />
-            Xem biến động số dư
-          </Link>
-        </div>
-
-        {/* Statistics */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <div className="bg-white dark:bg-slate-900 rounded-lg p-4 border border-gray-200 dark:border-slate-700">
-            <div className="flex items-center">
-              <div className="p-2 bg-blue-100 dark:bg-blue-900/30 rounded-lg">
-                <ClockIcon className="w-6 h-6 text-blue-600" />
-              </div>
-              <div className="ml-4">
-                <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Tổng hoá đơn</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">{pagination.total}</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900 rounded-lg p-4 border border-gray-200 dark:border-slate-700">
-            <div className="flex items-center">
-              <div className="p-2 bg-yellow-100 dark:bg-yellow-900/30 rounded-lg">
-                <ClockIcon className="w-6 h-6 text-yellow-600" />
-              </div>
-              <div className="ml-4">
-                <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Chờ thanh toán</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">
-                  {invoices.filter(inv => inv.status === 'pending').length}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900 rounded-lg p-4 border border-gray-200 dark:border-slate-700">
-            <div className="flex items-center">
-              <div className="p-2 bg-green-100 dark:bg-green-900/30 rounded-lg">
-                <CheckCircleIcon className="w-6 h-6 text-green-600" />
-              </div>
-              <div className="ml-4">
-                <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Đã thanh toán</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">
-                  {invoices.filter(inv => inv.status === 'completed').length}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white dark:bg-slate-900 rounded-lg p-4 border border-gray-200 dark:border-slate-700">
-            <div className="flex items-center">
-              <div className="p-2 bg-red-100 dark:bg-red-900/30 rounded-lg">
-                <XCircleIcon className="w-6 h-6 text-red-600" />
-              </div>
-              <div className="ml-4">
-                <p className="text-sm font-medium text-gray-600 dark:text-gray-400">Thất bại</p>
-                <p className="text-2xl font-bold text-gray-900 dark:text-white">
-                  {invoices.filter(inv => inv.status === 'failed').length}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Filters */}
-        <div className="flex flex-wrap gap-2 mb-6">
-          <button
-            onClick={() => handleStatusFilter('')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              statusFilter === ''
-                ? 'bg-blue-600 text-white'
-                : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
-            }`}
-          >
-            Tất cả ({pagination.total})
-          </button>
-          <button
-            onClick={() => handleStatusFilter('pending')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              statusFilter === 'pending'
-                ? 'bg-yellow-600 text-white'
-                : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
-            }`}
-          >
-            Chờ thanh toán
-          </button>
-          <button
-            onClick={() => handleStatusFilter('completed')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              statusFilter === 'completed'
-                ? 'bg-green-600 text-white'
-                : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
-            }`}
-          >
-            Đã thanh toán
-          </button>
-          <button
-            onClick={() => handleStatusFilter('failed')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              statusFilter === 'failed'
-                ? 'bg-red-600 text-white'
-                : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
-            }`}
-          >
-            Thất bại
-          </button>
-          <button
-            onClick={() => handleStatusFilter('expired')}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              statusFilter === 'expired'
-                ? 'bg-gray-700 text-white'
-                : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200'
-            }`}
-          >
-            Đã hết hạn
-          </button>
-        </div>
-
-        {/* Invoices Table */}
-        <div className="bg-white dark:bg-slate-900 rounded-lg shadow border border-gray-200 dark:border-slate-700 overflow-hidden">
-          <div className="p-6 border-b border-gray-200 dark:border-slate-700">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Danh sách hoá đơn</h3>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-              Trang {pagination.page} / {pagination.pages} - Tổng {pagination.total} hoá đơn
+            <h1 className="text-lg font-bold text-[#0F172A]">Hóa đơn nạp tiền</h1>
+            <p className="mt-0.5 text-xs text-[#475569]">
+              Theo dõi trạng thái các lệnh nạp QR đã tạo và tiếp tục thanh toán hóa đơn đang chờ.
             </p>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gray-50 dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-                <tr>
-                  <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                    Mã đơn hàng
-                  </th>
-                  <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                    Số tiền
-                  </th>
-                  <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                    Trạng thái
-                  </th>
-                  <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                    Ngày tạo
-                  </th>
-                  <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                    Thao tác
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
-                {invoices.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-6 py-10 text-center text-gray-500 dark:text-gray-400">
-                      Chưa có hóa đơn nạp tiền nào trong danh mục này.
-                    </td>
-                  </tr>
-                ) : invoices.map((invoice) => (
-                  <tr
-                    key={invoice._id}
-                    className="hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
-                  >
-                    <td className="px-6 py-4">
-                      <div className="flex flex-col">
-                        <span className="text-gray-900 dark:text-white font-mono font-medium">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href="/deposit">
+                <Wallet className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Chuyển khoản QR
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/deposit/card">
+                <CreditCard className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Nạp thẻ cào
+              </Link>
+            </Button>
+            <Button asChild variant="default" size="sm">
+              <Link href="/deposit/invoice">
+                <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Hóa đơn nạp
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/deposit/transactions">
+                <ArrowLeftRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Biến động số dư
+              </Link>
+            </Button>
+          </div>
+        </div>
+
+        {/* Summary Strip */}
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+            <p className="text-xs text-[#475569]">Tổng hóa đơn</p>
+            <p className="mt-1 font-mono text-xl font-bold text-[#0F172A] tabular-nums">
+              {pagination.total}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+            <p className="text-xs text-[#475569]">Chờ thanh toán (trang này)</p>
+            <p className="mt-1 font-mono text-xl font-bold text-[#B45309] tabular-nums">
+              {invoices.filter((inv) => inv.status === "pending").length}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+            <p className="text-xs text-[#475569]">Đã thanh toán (trang này)</p>
+            <p className="mt-1 font-mono text-xl font-bold text-[#059669] tabular-nums">
+              {invoices.filter((inv) => inv.status === "completed").length}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+            <p className="text-xs text-[#475569]">Thất bại / Hết hạn (trang này)</p>
+            <p className="mt-1 font-mono text-xl font-bold text-[#475569] tabular-nums">
+              {invoices.filter((inv) => inv.status === "failed" || inv.status === "expired").length}
+            </p>
+          </div>
+        </div>
+
+        {/* Filter Bar & Table */}
+        <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
+          <div className="flex flex-col gap-3 border-b border-[#E2E8F0] p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { value: "", label: `Tất cả (${pagination.total})` },
+                { value: "pending", label: "Chờ thanh toán" },
+                { value: "completed", label: "Đã thanh toán" },
+                { value: "failed", label: "Thất bại" },
+                { value: "expired", label: "Đã hết hạn" },
+              ].map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() => handleStatusFilter(item.value)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                    statusFilter === item.value
+                      ? "bg-[#059669] text-white"
+                      : "border border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:text-[#0F172A]"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {loading ? (
+            <div className="p-4 space-y-2.5">
+              {[...Array(5)].map((_, i) => (
+                <Skeleton key={i} className="h-12 w-full" />
+              ))}
+            </div>
+          ) : error ? (
+            <div className="flex items-center justify-between gap-4 p-5 bg-[#FEF2F2]">
+              <div className="flex items-center gap-2 text-xs text-red-700">
+                <AlertCircle className="h-4 w-4 text-red-600 shrink-0" strokeWidth={1.75} />
+                <span>{error}</span>
+              </div>
+              <Button variant="outline" size="xs" onClick={() => fetchInvoices(page, statusFilter || undefined)}>
+                Thử lại
+              </Button>
+            </div>
+          ) : invoices.length === 0 ? (
+            <div className="p-5">
+              <EmptyState
+                icon={FileText}
+                title="Chưa có hóa đơn nạp tiền"
+                description="Bạn chưa tạo hóa đơn nạp tiền nào trong bộ lọc hiện tại."
+                action={
+                  <Button asChild>
+                    <Link href="/deposit">Tạo lệnh nạp tiền mới</Link>
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Mã hóa đơn</TableHead>
+                    <TableHead>Phương thức</TableHead>
+                    <TableHead className="text-right">Số tiền nạp</TableHead>
+                    <TableHead className="text-right">Thực nhận</TableHead>
+                    <TableHead className="text-center">Trạng thái</TableHead>
+                    <TableHead>Thời gian tạo</TableHead>
+                    <TableHead className="text-right">Thao tác</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {invoices.map((invoice) => {
+                    const st = STATUS_MAP[invoice.status] || STATUS_MAP.pending;
+                    return (
+                      <TableRow key={invoice._id}>
+                        <TableCell className="font-mono text-xs font-semibold text-[#0F172A] tabular-nums">
                           #{invoice.orderCode}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex flex-col">
-                        <span className="text-gray-900 dark:text-white font-bold">
-                          {invoice.amount.toLocaleString('vi-VN')} đ
-                        </span>
-                        {invoice.bonus > 0 && (
-                          <span className="text-xs text-green-600">
-                            +{invoice.bonus.toLocaleString('vi-VN')} bonus
+                        </TableCell>
+                        <TableCell className="text-xs text-[#475569]">
+                          {methodLabel(invoice.paymentMethod)}
+                        </TableCell>
+                        <TableCell className="text-right font-mono text-xs font-semibold text-[#0F172A] tabular-nums">
+                          {invoice.amount.toLocaleString("vi-VN")}đ
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <span className="font-mono text-xs font-bold text-[#059669] tabular-nums">
+                            {invoice.totalAmount.toLocaleString("vi-VN")}đ
                           </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 text-center">
-                      <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${getStatusBadge(invoice.status)}`}>
-                        {getStatusIcon(invoice.status)}
-                        <span className="ml-1">{getStatusText(invoice.status)}</span>
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 text-gray-700 dark:text-gray-300">
-                      {new Date(invoice.createdAt).toLocaleString('vi-VN')}
-                    </td>
-                    <td className="px-6 py-4">
-                      <div className="flex items-center justify-center gap-2">
-                        <button
-                          onClick={() => setSelectedInvoice(invoice)}
-                          className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
-                          title="Xem chi tiết"
-                        >
-                          <EyeIcon className="w-4 h-4" />
-                        </button>
-                        {invoice.status === 'pending' && (invoice.qrCode || invoice.checkoutUrl) && (
-                          <button
-                            className="px-3 py-2 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-lg font-medium hover:shadow-lg transition-all hover:scale-105 text-xs"
-                            onClick={() => {
-                              setPayInvoice(invoice);
-                              setIsDepositModalOpen(true);
-                            }}
-                          >
-                            Tiếp tục thanh toán
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                          {invoice.bonus > 0 && (
+                            <span className="block font-mono text-[11px] text-[#059669] tabular-nums">
+                              +{invoice.bonus.toLocaleString("vi-VN")}đ thưởng
+                            </span>
+                          )}
+                        </TableCell>
+                        <TableCell className="text-center">
+                          <Badge variant={st.variant}>{st.label}</Badge>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-[#475569] tabular-nums">
+                          {new Date(invoice.createdAt).toLocaleString("vi-VN")}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <Button
+                              variant="outline"
+                              size="xs"
+                              onClick={() => setSelectedInvoice(invoice)}
+                            >
+                              <Eye className="h-3.5 w-3.5" strokeWidth={1.75} />
+                              Chi tiết
+                            </Button>
+                            {invoice.status === "pending" &&
+                              (invoice.qrCode || invoice.checkoutUrl) && (
+                                <Button
+                                  size="xs"
+                                  onClick={() => {
+                                    setPayInvoice(invoice);
+                                    setIsDepositModalOpen(true);
+                                  }}
+                                >
+                                  <QrCode className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                  Thanh toán
+                                </Button>
+                              )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
 
-          {/* Pagination */}
-          {pagination.pages > 1 && (
-            <div className="flex items-center justify-between px-6 py-4 border-t border-gray-200 dark:border-slate-700">
-              <p className="text-sm text-gray-600 dark:text-gray-400">
-                Trang {pagination.page} / {pagination.pages}
-              </p>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => handlePageChange(pagination.page - 1)}
-                  disabled={pagination.page === 1}
-                  className="px-4 py-2 rounded-lg bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-300 disabled:opacity-50 hover:bg-gray-200"
-                >
-                  Trước
-                </button>
-                <button
-                  onClick={() => handlePageChange(pagination.page + 1)}
-                  disabled={pagination.page === pagination.pages}
-                  className="px-4 py-2 rounded-lg bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-300 disabled:opacity-50 hover:bg-gray-200"
-                >
-                  Tiếp
-                </button>
-              </div>
-            </div>
+              {pagination.pages > 1 && (
+                <div className="flex items-center justify-between border-t border-[#E2E8F0] px-4 py-3">
+                  <span className="font-mono text-xs text-[#475569] tabular-nums">
+                    Trang {pagination.page} / {pagination.pages}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => handlePageChange(pagination.page - 1)}
+                      disabled={pagination.page === 1}
+                    >
+                      Trước
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="xs"
+                      onClick={() => handlePageChange(pagination.page + 1)}
+                      disabled={pagination.page === pagination.pages}
+                    >
+                      Tiếp
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
           )}
         </div>
 
-        {/* Invoice Detail Modal */}
-        {selectedInvoice && (
-          <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto border border-gray-200 dark:border-slate-700 shadow-2xl">
-              <div className="p-6 border-b border-gray-200 dark:border-slate-700">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                    Chi tiết hoá đơn #{selectedInvoice.orderCode}
-                  </h3>
-                  <button
-                    onClick={() => setSelectedInvoice(null)}
-                    className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300"
-                  >
-                    <XCircleIcon className="w-6 h-6" />
-                  </button>
-                </div>
-              </div>
+        {/* Invoice Detail Dialog */}
+        <Dialog
+          open={Boolean(selectedInvoice)}
+          onOpenChange={(open) => !open && setSelectedInvoice(null)}
+        >
+          <DialogContent className="sm:max-w-lg">
+            {selectedInvoice && (
+              <>
+                <DialogHeader>
+                  <DialogTitle>Chi tiết hóa đơn #{selectedInvoice.orderCode}</DialogTitle>
+                  <DialogDescription>
+                    Thông tin đối soát giao dịch nạp tiền vào ví.
+                  </DialogDescription>
+                </DialogHeader>
 
-              <div className="p-6 space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Mã đơn hàng
-                    </label>
-                    <p className="mt-1 text-sm text-gray-900 dark:text-white font-mono">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 text-xs">
+                  <div className="rounded-lg bg-[#F8FAFC] p-3">
+                    <span className="text-[#475569]">Mã hóa đơn</span>
+                    <p className="mt-1 font-mono font-bold text-[#0F172A] tabular-nums">
                       #{selectedInvoice.orderCode}
                     </p>
                   </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Số tiền
-                    </label>
-                    <p className="mt-1 text-sm text-gray-900 dark:text-white font-bold">
-                      {selectedInvoice.amount.toLocaleString('vi-VN')} đ
-                    </p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Bonus
-                    </label>
-                    <p className="mt-1 text-sm text-green-600">
-                      +{selectedInvoice.bonus.toLocaleString('vi-VN')} đ
-                    </p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Tổng tiền
-                    </label>
-                    <p className="mt-1 text-sm text-gray-900 dark:text-white font-bold">
-                      {selectedInvoice.totalAmount.toLocaleString('vi-VN')} đ
-                    </p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Phương thức
-                    </label>
-                    <p className="mt-1 text-sm text-gray-900 dark:text-white font-medium">
-                      {selectedInvoice.paymentMethod === 'payos'
-                        ? 'Chuyển khoản tự động (PayOS)'
-                        : selectedInvoice.paymentMethod === 'manual'
-                        ? 'Chuyển khoản thủ công (VietQR)'
-                        : selectedInvoice.paymentMethod}
-                    </p>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Trạng thái
-                    </label>
-                    <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium mt-1 ${getStatusBadge(selectedInvoice.status)}`}>
-                      {getStatusIcon(selectedInvoice.status)}
-                      <span className="ml-1">{getStatusText(selectedInvoice.status)}</span>
-                    </span>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Ngày tạo
-                    </label>
-                    <p className="mt-1 text-sm text-gray-900 dark:text-white">
-                      {new Date(selectedInvoice.createdAt).toLocaleString('vi-VN')}
-                    </p>
-                  </div>
-                  {selectedInvoice.paymentDate && (
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                        Ngày thanh toán
-                      </label>
-                      <p className="mt-1 text-sm text-gray-900 dark:text-white">
-                        {new Date(selectedInvoice.paymentDate).toLocaleString('vi-VN')}
-                      </p>
+                  <div className="rounded-lg bg-[#F8FAFC] p-3">
+                    <span className="text-[#475569]">Trạng thái</span>
+                    <div className="mt-1">
+                      <Badge
+                        variant={(STATUS_MAP[selectedInvoice.status] || STATUS_MAP.pending).variant}
+                      >
+                        {(STATUS_MAP[selectedInvoice.status] || STATUS_MAP.pending).label}
+                      </Badge>
                     </div>
-                  )}
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                      Hết hạn
-                    </label>
-                    <p className="mt-1 text-sm text-gray-900 dark:text-white">
-                      {new Date(selectedInvoice.expiresAt).toLocaleString('vi-VN')}
+                  </div>
+                  <div className="rounded-lg bg-[#F8FAFC] p-3">
+                    <span className="text-[#475569]">Số tiền gốc</span>
+                    <p className="mt-1 font-mono font-semibold text-[#0F172A] tabular-nums">
+                      {selectedInvoice.amount.toLocaleString("vi-VN")}đ
                     </p>
                   </div>
+                  <div className="rounded-lg bg-[#F8FAFC] p-3">
+                    <span className="text-[#475569]">Thưởng nạp</span>
+                    <p className="mt-1 font-mono font-semibold text-[#059669] tabular-nums">
+                      +{selectedInvoice.bonus.toLocaleString("vi-VN")}đ
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-[#F8FAFC] p-3">
+                    <span className="text-[#475569]">Tổng thực nhận</span>
+                    <p className="mt-1 font-mono text-sm font-bold text-[#059669] tabular-nums">
+                      {selectedInvoice.totalAmount.toLocaleString("vi-VN")}đ
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-[#F8FAFC] p-3">
+                    <span className="text-[#475569]">Phương thức</span>
+                    <p className="mt-1 font-semibold text-[#0F172A]">
+                      {methodLabel(selectedInvoice.paymentMethod)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-[#F8FAFC] p-3">
+                    <span className="text-[#475569]">Ngày tạo</span>
+                    <p className="mt-1 font-mono text-[#0F172A] tabular-nums">
+                      {new Date(selectedInvoice.createdAt).toLocaleString("vi-VN")}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-[#F8FAFC] p-3">
+                    <span className="text-[#475569]">
+                      {selectedInvoice.paymentDate ? "Thời điểm thanh toán" : "Hạn thanh toán"}
+                    </span>
+                    <p className="mt-1 font-mono text-[#0F172A] tabular-nums">
+                      {new Date(
+                        selectedInvoice.paymentDate || selectedInvoice.expiresAt
+                      ).toLocaleString("vi-VN")}
+                    </p>
+                  </div>
+                  <div className="rounded-lg bg-[#F8FAFC] p-3 sm:col-span-2">
+                    <span className="text-[#475569]">Nội dung / Mô tả</span>
+                    <p className="mt-1 font-mono text-[#0F172A]">{selectedInvoice.description}</p>
+                  </div>
                 </div>
+              </>
+            )}
+          </DialogContent>
+        </Dialog>
 
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Mô tả
-                  </label>
-                  <p className="mt-1 text-sm text-gray-900 dark:text-white">
-                    {selectedInvoice.description}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Deposit Modal */}
         <DepositModal
           isOpen={isDepositModalOpen}
           onClose={() => {
@@ -549,11 +472,15 @@ export default function InvoicePage() {
             setPayInvoice(null);
           }}
           prefilledAmount={payInvoice?.amount}
-          existingInvoice={payInvoice ? {
-            orderCode: payInvoice.orderCode,
-            qrCode: payInvoice.qrCode,
-            checkoutUrl: payInvoice.checkoutUrl
-          } : undefined}
+          existingInvoice={
+            payInvoice
+              ? {
+                  orderCode: payInvoice.orderCode,
+                  qrCode: payInvoice.qrCode,
+                  checkoutUrl: payInvoice.checkoutUrl,
+                }
+              : undefined
+          }
           onCreateInvoice={() => {
             setIsDepositModalOpen(false);
             setPayInvoice(null);

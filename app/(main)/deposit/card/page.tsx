@@ -1,9 +1,33 @@
-'use client';
+"use client";
 
-import React, { useState, useEffect } from 'react';
-import { useAuth } from '@/lib/hooks/useAuth';
-import { CreditCardIcon, ClockIcon, CheckCircleIcon, XCircleIcon, CogIcon, InformationCircleIcon } from '@heroicons/react/24/outline';
-import { ProtectedRoute } from '@/lib/components/ProtectedRoute';
+import React, { useState, useEffect } from "react";
+import Link from "next/link";
+import { useAuth } from "@/lib/hooks/useAuth";
+import {
+  CreditCard,
+  Wallet,
+  FileText,
+  ArrowLeftRight,
+  AlertTriangle,
+  CheckCircle2,
+  AlertCircle,
+  Receipt,
+} from "lucide-react";
+import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
+import { toast } from "sonner";
+import { Button } from "@/app/components/ui/button";
+import { Input } from "@/app/components/ui/input";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/app/components/ui/table";
 
 interface CardDeposit {
   _id: string;
@@ -12,7 +36,7 @@ interface CardDeposit {
   pin: string;
   amount: number;
   actualAmount: number;
-  status: 'pending' | 'completed' | 'failed' | 'processing';
+  status: "pending" | "completed" | "failed" | "processing";
   reason?: string;
   createdAt: string;
   processedAt?: string;
@@ -31,92 +55,27 @@ interface CardDepositResponse {
 }
 
 const CARD_TYPES = [
-  { value: 'viettel', label: 'Viettel', fee: 0.3 },
-  { value: 'mobifone', label: 'Mobifone', fee: 0.3 },
-  { value: 'vinaphone', label: 'Vinaphone', fee: 0.3 },
-  { value: 'vietnamobile', label: 'Vietnamobile', fee: 0.3 },
-  { value: 'gmobile', label: 'Gmobile', fee: 0.3 },
-  { value: 'zing', label: 'Zing', fee: 0.2 },
-  { value: 'gate', label: 'Gate', fee: 0.2 },
-  { value: 'garena', label: 'Garena', fee: 0.2 },
-  { value: 'vcoin', label: 'Vcoin', fee: 0.2 },
+  { value: "viettel", label: "Viettel", fee: 0.3 },
+  { value: "mobifone", label: "Mobifone", fee: 0.3 },
+  { value: "vinaphone", label: "Vinaphone", fee: 0.3 },
+  { value: "vietnamobile", label: "Vietnamobile", fee: 0.3 },
+  { value: "gmobile", label: "Gmobile", fee: 0.3 },
+  { value: "zing", label: "Zing", fee: 0.2 },
+  { value: "gate", label: "Gate", fee: 0.2 },
+  { value: "garena", label: "Garena", fee: 0.2 },
+  { value: "vcoin", label: "Vcoin", fee: 0.2 },
 ];
 
 const DENOMINATIONS = [10000, 20000, 30000, 50000, 100000, 200000, 300000, 500000];
 
-const CARD_BRAND_STYLES: Record<string, { bg: string, text: string, border: string, activeBg: string, activeText: string, activeBorder: string }> = {
-  viettel: {
-    bg: 'bg-red-50/40 dark:bg-red-950/10 hover:bg-red-50 dark:hover:bg-red-950/20',
-    text: 'text-red-700 dark:text-red-400',
-    border: 'border-red-100 dark:border-red-900/20',
-    activeBg: 'bg-red-600 dark:bg-red-600',
-    activeText: 'text-white',
-    activeBorder: 'border-red-600 dark:border-red-500'
-  },
-  mobifone: {
-    bg: 'bg-blue-50/40 dark:bg-blue-950/10 hover:bg-blue-50 dark:hover:bg-blue-950/20',
-    text: 'text-blue-700 dark:text-blue-400',
-    border: 'border-blue-100 dark:border-blue-900/20',
-    activeBg: 'bg-blue-600 dark:bg-blue-600',
-    activeText: 'text-white',
-    activeBorder: 'border-blue-600 dark:border-blue-500'
-  },
-  vinaphone: {
-    bg: 'bg-sky-50/40 dark:bg-sky-950/10 hover:bg-sky-50 dark:hover:bg-sky-950/20',
-    text: 'text-sky-700 dark:text-sky-400',
-    border: 'border-sky-100 dark:border-sky-900/20',
-    activeBg: 'bg-sky-600 dark:bg-sky-600',
-    activeText: 'text-white',
-    activeBorder: 'border-sky-600 dark:border-sky-500'
-  },
-  vietnamobile: {
-    bg: 'bg-orange-50/40 dark:bg-orange-950/10 hover:bg-orange-50 dark:hover:bg-orange-950/20',
-    text: 'text-orange-700 dark:text-orange-400',
-    border: 'border-orange-100 dark:border-orange-900/20',
-    activeBg: 'bg-orange-600 dark:bg-orange-600',
-    activeText: 'text-white',
-    activeBorder: 'border-orange-600 dark:border-orange-500'
-  },
-  gmobile: {
-    bg: 'bg-yellow-50/40 dark:bg-yellow-950/10 hover:bg-yellow-50 dark:hover:bg-yellow-950/20',
-    text: 'text-yellow-700 dark:text-yellow-400',
-    border: 'border-yellow-100 dark:border-yellow-900/20',
-    activeBg: 'bg-yellow-600 dark:bg-yellow-600',
-    activeText: 'text-white',
-    activeBorder: 'border-yellow-600 dark:border-yellow-500'
-  },
-  zing: {
-    bg: 'bg-emerald-50/40 dark:bg-emerald-950/10 hover:bg-emerald-50 dark:hover:bg-emerald-950/20',
-    text: 'text-emerald-700 dark:text-emerald-400',
-    border: 'border-emerald-100 dark:border-emerald-900/20',
-    activeBg: 'bg-emerald-600 dark:bg-emerald-600',
-    activeText: 'text-white',
-    activeBorder: 'border-emerald-600 dark:border-emerald-500'
-  },
-  gate: {
-    bg: 'bg-purple-50/40 dark:bg-purple-950/10 hover:bg-purple-50 dark:hover:bg-purple-950/20',
-    text: 'text-purple-700 dark:text-purple-400',
-    border: 'border-purple-100 dark:border-purple-900/20',
-    activeBg: 'bg-purple-600 dark:bg-purple-600',
-    activeText: 'text-white',
-    activeBorder: 'border-purple-600 dark:border-purple-500'
-  },
-  garena: {
-    bg: 'bg-rose-50/40 dark:bg-rose-950/10 hover:bg-rose-50 dark:hover:bg-rose-950/20',
-    text: 'text-rose-700 dark:text-rose-400',
-    border: 'border-rose-100 dark:border-rose-900/20',
-    activeBg: 'bg-rose-600 dark:bg-rose-600',
-    activeText: 'text-white',
-    activeBorder: 'border-rose-600 dark:border-rose-500'
-  },
-  vcoin: {
-    bg: 'bg-indigo-50/40 dark:bg-indigo-950/10 hover:bg-indigo-50 dark:hover:bg-indigo-950/20',
-    text: 'text-indigo-700 dark:text-indigo-400',
-    border: 'border-indigo-100 dark:border-indigo-900/20',
-    activeBg: 'bg-indigo-600 dark:bg-indigo-600',
-    activeText: 'text-white',
-    activeBorder: 'border-indigo-600 dark:border-indigo-500'
-  }
+const STATUS_MAP: Record<
+  string,
+  { label: string; variant: "warning" | "info" | "success" | "destructive" }
+> = {
+  pending: { label: "Chờ xử lý", variant: "warning" },
+  processing: { label: "Đang xử lý", variant: "info" },
+  completed: { label: "Thành công", variant: "success" },
+  failed: { label: "Thất bại", variant: "destructive" },
 };
 
 export default function CardDepositPage() {
@@ -127,14 +86,12 @@ export default function CardDepositPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
-  // Form state
-  const [cardType, setCardType] = useState('');
-  const [serial, setSerial] = useState('');
-  const [pin, setPin] = useState('');
-  const [amount, setAmount] = useState('');
+  const [cardType, setCardType] = useState("");
+  const [serial, setSerial] = useState("");
+  const [pin, setPin] = useState("");
+  const [amount, setAmount] = useState("");
 
-  // Filter state
-  const [statusFilter, setStatusFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({
     page: 1,
@@ -145,7 +102,7 @@ export default function CardDepositPage() {
 
   const calculateActualAmount = () => {
     if (!cardType || !amount) return 0;
-    const config = CARD_TYPES.find(c => c.value === cardType);
+    const config = CARD_TYPES.find((c) => c.value === cardType);
     if (!config) return 0;
     const fee = parseInt(amount) * config.fee;
     return Math.floor(parseInt(amount) - fee);
@@ -158,25 +115,24 @@ export default function CardDepositPage() {
 
       const params = new URLSearchParams({
         page: selectedPage.toString(),
-        limit: '10',
+        limit: "10",
       });
 
       if (status) {
-        params.append('status', status);
+        params.append("status", status);
       }
 
       const response = await fetch(`/api/card?${params}`);
       const result: CardDepositResponse = await response.json();
 
       if (!response.ok) {
-        throw new Error(result.error || 'Failed to fetch card deposits');
+        throw new Error(result.error || "Không thể tải lịch sử nạp thẻ");
       }
 
       setCardDeposits(result.data || []);
       setPagination(result.pagination || { page: 1, limit: 10, total: 0, pages: 0 });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
-      console.error('Fetch card deposits error:', err);
+      setError(err instanceof Error ? err.message : "Lỗi không xác định");
     } finally {
       setLoading(false);
     }
@@ -192,7 +148,7 @@ export default function CardDepositPage() {
     e.preventDefault();
 
     if (!cardType || !serial || !pin || !amount) {
-      setError('Vui lòng điền đầy đủ thông tin');
+      toast.error("Vui lòng chọn loại thẻ, mệnh giá và nhập đủ Serial / Mã thẻ");
       return;
     }
 
@@ -201,10 +157,10 @@ export default function CardDepositPage() {
       setError(null);
       setSuccess(null);
 
-      const response = await fetch('/api/card', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        credentials: 'include',
+      const response = await fetch("/api/card", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
         body: JSON.stringify({
           cardType,
           serial: serial.trim(),
@@ -216,22 +172,23 @@ export default function CardDepositPage() {
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(result.error || 'Failed to submit card deposit');
+        throw new Error(result.error || "Gửi thẻ thất bại");
       }
 
-      setSuccess('Thẻ đã được gửi thành công! Vui lòng chờ xử lý.');
+      const msg = "Đã gửi thẻ lên hệ thống! Vui lòng chờ đối soát.";
+      setSuccess(msg);
+      toast.success(msg);
 
-      // Reset form
-      setCardType('');
-      setSerial('');
-      setPin('');
-      setAmount('');
+      setCardType("");
+      setSerial("");
+      setPin("");
+      setAmount("");
 
-      // Refresh list
       fetchCardDeposits(1, statusFilter || undefined);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Có lỗi xảy ra');
-      console.error('Submit card deposit error:', err);
+      const msg = err instanceof Error ? err.message : "Có lỗi xảy ra khi gửi thẻ";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -248,407 +205,329 @@ export default function CardDepositPage() {
     fetchCardDeposits(newPage, statusFilter || undefined);
   };
 
-  const getStatusBadge = (status: string) => {
-    const badges = {
-      pending: 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/30 dark:text-yellow-400',
-      processing: 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400',
-      completed: 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400',
-      failed: 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400',
-    };
-    return badges[status as keyof typeof badges] || badges.pending;
+  const getCardTypeName = (code: string) => {
+    const card = CARD_TYPES.find((c) => c.value === code);
+    return card?.label || code;
   };
 
-  const getStatusText = (status: string) => {
-    const texts = {
-      pending: 'Chờ xử lý',
-      processing: 'Đang xử lý',
-      completed: 'Thành công',
-      failed: 'Thất bại',
-    };
-    return texts[status as keyof typeof texts] || status;
-  };
-
-  const getStatusIcon = (status: string) => {
-    const icons = {
-      pending: <ClockIcon className="w-4 h-4" />,
-      processing: <CogIcon className="w-4 h-4" />,
-      completed: <CheckCircleIcon className="w-4 h-4" />,
-      failed: <XCircleIcon className="w-4 h-4" />,
-    };
-    return icons[status as keyof typeof icons] || icons.pending;
-  };
-
-  const getCardTypeName = (cardType: string) => {
-    const card = CARD_TYPES.find(c => c.value === cardType);
-    return card?.label || cardType;
-  };
+  const selectedCardFee = CARD_TYPES.find((c) => c.value === cardType)?.fee || 0;
 
   return (
     <ProtectedRoute>
-      <div className="p-6 max-w-7xl mx-auto">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Nạp Thẻ</h1>
-          <p className="mt-2 text-gray-600 dark:text-gray-400">
-            Nạp tiền vào tài khoản bằng thẻ cào điện thoại và game
-          </p>
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+        {/* Header & Wallet Sub-navigation */}
+        <div className="flex flex-col gap-4 rounded-xl border border-[#E2E8F0] bg-white p-5 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <h1 className="text-lg font-bold text-[#0F172A]">Đổi thẻ cào sang số dư ví</h1>
+            <p className="mt-0.5 text-xs text-[#475569]">
+              Hỗ trợ thẻ viễn thông và thẻ game phổ biến, cộng tiền ngay sau khi gạch thẻ thành công.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="outline" size="sm">
+              <Link href="/deposit">
+                <Wallet className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Chuyển khoản QR
+              </Link>
+            </Button>
+            <Button asChild variant="default" size="sm">
+              <Link href="/deposit/card">
+                <CreditCard className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Nạp thẻ cào
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/deposit/invoice">
+                <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Hóa đơn nạp
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/deposit/transactions">
+                <ArrowLeftRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Biến động số dư
+              </Link>
+            </Button>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Card Deposit Form */}
-          <div className="lg:col-span-1">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-gray-200 dark:border-slate-800 p-6 space-y-6">
-              <div className="border-b border-gray-100 dark:border-slate-800 pb-4">
-                <h2 className="text-xl font-bold text-gray-900 dark:text-white">Gửi Thẻ Cào</h2>
-                <p className="text-xs text-gray-500 mt-1">Điền chính xác thông tin thẻ để hệ thống kiểm tra và cộng số dư</p>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 items-start">
+          {/* Card Submit Form */}
+          <div className="lg:col-span-1 rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-4">
+            <div className="border-b border-[#E2E8F0] pb-3">
+              <h2 className="text-sm font-bold text-[#0F172A]">Thông tin thẻ cào</h2>
+              <p className="mt-0.5 text-xs text-[#475569]">
+                Chọn đúng nhà mạng và mệnh giá in trên thẻ.
+              </p>
+            </div>
+
+            {error && (
+              <div className="flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3 text-xs text-red-700">
+                <AlertCircle className="h-4 w-4 text-red-600 shrink-0 mt-0.5" strokeWidth={1.75} />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {success && (
+              <div className="flex items-start gap-2 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-xs text-[#059669]">
+                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" strokeWidth={1.75} />
+                <span>{success}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[#0F172A]">
+                  Loại thẻ <span className="text-red-600">*</span>
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {CARD_TYPES.map((card) => {
+                    const isActive = cardType === card.value;
+                    return (
+                      <button
+                        key={card.value}
+                        type="button"
+                        onClick={() => setCardType(card.value)}
+                        className={`flex flex-col items-center justify-center rounded-lg border p-2 text-center transition-colors ${
+                          isActive
+                            ? "border-[#059669] bg-[#ECFDF5] text-[#059669]"
+                            : "border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] hover:border-[#CBD5E1]"
+                        }`}
+                      >
+                        <span className="text-xs font-bold">{card.label}</span>
+                        <span className="mt-0.5 font-mono text-[10px] text-[#475569] tabular-nums">
+                          Phí {card.fee * 100}%
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              {error && (
-                <div className="p-3.5 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl">
-                  <p className="text-red-600 dark:text-red-400 text-xs font-semibold">✕ {error}</p>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[#0F172A]">
+                  Mệnh giá <span className="text-red-600">*</span>
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
+                  {DENOMINATIONS.map((denom) => {
+                    const isActive = amount === denom.toString();
+                    return (
+                      <button
+                        key={denom}
+                        type="button"
+                        onClick={() => setAmount(denom.toString())}
+                        className={`rounded-lg border py-2 px-2 font-mono text-xs font-semibold tabular-nums transition-colors ${
+                          isActive
+                            ? "border-[#059669] bg-[#ECFDF5] text-[#059669]"
+                            : "border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A] hover:border-[#CBD5E1]"
+                        }`}
+                      >
+                        {denom.toLocaleString("vi-VN")}đ
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[#0F172A]">
+                  Số Serial <span className="text-red-600">*</span>
+                </label>
+                <Input
+                  type="text"
+                  value={serial}
+                  onChange={(e) => setSerial(e.target.value)}
+                  placeholder="Nhập dãy số Serial trên thẻ"
+                  className="font-mono tabular-nums"
+                  required
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-[#0F172A]">
+                  Mã thẻ (PIN) <span className="text-red-600">*</span>
+                </label>
+                <Input
+                  type="text"
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value)}
+                  placeholder="Nhập mã thẻ dưới lớp tráng bạc"
+                  className="font-mono tabular-nums"
+                  required
+                />
+              </div>
+
+              {cardType && amount && (
+                <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 space-y-2 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-[#475569]">Mệnh giá khai báo</span>
+                    <span className="font-mono font-semibold text-[#0F172A] tabular-nums">
+                      {parseInt(amount).toLocaleString("vi-VN")}đ
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#475569]">Phí chiết khấu ({selectedCardFee * 100}%)</span>
+                    <span className="font-mono font-semibold text-red-600 tabular-nums">
+                      -{(parseInt(amount) * selectedCardFee).toLocaleString("vi-VN")}đ
+                    </span>
+                  </div>
+                  <div className="flex justify-between border-t border-[#E2E8F0] pt-2">
+                    <span className="font-semibold text-[#0F172A]">Thực nhận vào ví</span>
+                    <span className="font-mono text-sm font-bold text-[#059669] tabular-nums">
+                      {calculateActualAmount().toLocaleString("vi-VN")}đ
+                    </span>
+                  </div>
                 </div>
               )}
 
-              {success && (
-                <div className="p-3.5 bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-xl">
-                  <p className="text-green-600 dark:text-green-400 text-xs font-semibold">✓ {success}</p>
-                </div>
-              )}
+              <Button type="submit" loading={submitting} disabled={submitting} className="w-full">
+                Gửi thẻ nạp tiền
+              </Button>
+            </form>
 
-              <form onSubmit={handleSubmit} className="space-y-5">
-                {/* Card Brand Grid Selector */}
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
-                    Loại thẻ *
-                  </label>
-                  <div className="grid grid-cols-3 gap-2">
-                    {CARD_TYPES.map((card) => {
-                      const style = CARD_BRAND_STYLES[card.value] || {
-                        bg: 'bg-gray-50/50 dark:bg-slate-800 hover:bg-gray-100 dark:hover:bg-slate-700',
-                        text: 'text-gray-700 dark:text-gray-300',
-                        border: 'border-gray-200 dark:border-slate-700',
-                        activeBg: 'bg-blue-600 dark:bg-blue-600',
-                        activeText: 'text-white',
-                        activeBorder: 'border-blue-600 dark:border-blue-500'
-                      };
-                      const isActive = cardType === card.value;
-                      return (
-                        <button
-                          key={card.value}
-                          type="button"
-                          onClick={() => setCardType(card.value)}
-                          className={`p-2.5 border rounded-xl flex flex-col items-center justify-center transition-all duration-200 relative group cursor-pointer overflow-hidden ${
-                            isActive
-                              ? `${style.activeBg} ${style.activeText} ${style.activeBorder} shadow-md scale-[1.02] ring-2 ring-blue-500/20`
-                              : `${style.bg} ${style.text} ${style.border} hover:scale-[1.01]`
-                          }`}
-                        >
-                          <span className="text-sm font-bold tracking-wide capitalize">{card.label}</span>
-                          <span className={`text-[10px] mt-1 font-medium transition-colors ${isActive ? 'text-blue-100' : 'text-gray-500 dark:text-gray-400'}`}>
-                            Phí {card.fee * 100}%
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Denomination Grid Selector */}
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
-                    Mệnh giá *
-                  </label>
-                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                    {DENOMINATIONS.map((denom) => {
-                      const isActive = amount === denom.toString();
-                      return (
-                        <button
-                          key={denom}
-                          type="button"
-                          onClick={() => setAmount(denom.toString())}
-                          className={`py-2 px-1 border text-center rounded-xl text-xs font-bold transition-all duration-200 cursor-pointer ${
-                            isActive
-                              ? 'border-blue-600 bg-blue-600 text-white shadow-sm scale-[1.02] ring-2 ring-blue-500/10'
-                              : 'border-gray-200 dark:border-slate-700 bg-gray-50/50 dark:bg-slate-800 hover:bg-gray-100 dark:hover:bg-slate-700/80 text-gray-700 dark:text-gray-300 hover:scale-[1.01]'
-                          }`}
-                        >
-                          {denom.toLocaleString('vi-VN')}đ
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Serial Input */}
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                    Mã Serial *
-                  </label>
-                  <input
-                    type="text"
-                    value={serial}
-                    onChange={(e) => setSerial(e.target.value)}
-                    placeholder="Nhập mã serial trên thẻ"
-                    className="w-full px-4 py-3 border border-gray-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-slate-800 text-gray-900 dark:text-white transition placeholder-gray-400 dark:placeholder-gray-500 outline-none"
-                    required
-                  />
-                </div>
-
-                {/* Pin Input */}
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">
-                    Mã Thẻ (Pin) *
-                  </label>
-                  <input
-                    type="text"
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value)}
-                    placeholder="Nhập mã pin dưới lớp cào"
-                    className="w-full px-4 py-3 border border-gray-300 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-slate-800 text-gray-900 dark:text-white transition placeholder-gray-400 dark:placeholder-gray-500 outline-none"
-                    required
-                  />
-                </div>
-
-                {/* Receipt Details Box */}
-                {cardType && amount && (
-                  <div className="bg-gray-50 dark:bg-slate-800/40 rounded-xl border border-gray-100 dark:border-slate-800 p-4 space-y-2.5 mt-2 shadow-inner">
-                    <div className="flex justify-between text-xs text-gray-500 dark:text-gray-400">
-                      <span>Mệnh giá thẻ:</span>
-                      <span className="font-semibold text-gray-800 dark:text-gray-200">{parseInt(amount).toLocaleString('vi-VN')} đ</span>
-                    </div>
-                    <div className="flex justify-between text-xs text-red-500">
-                      <span>Phí gạch thẻ ({(CARD_TYPES.find(c => c.value === cardType)?.fee || 0) * 100}%):</span>
-                      <span className="font-semibold">-{(parseInt(amount) * (CARD_TYPES.find(c => c.value === cardType)?.fee || 0)).toLocaleString('vi-VN')} đ</span>
-                    </div>
-                    <hr className="border-dashed border-gray-200 dark:border-slate-700 my-2" />
-                    <div className="flex justify-between text-sm font-bold">
-                      <span className="text-gray-700 dark:text-gray-300">Thực nhận vào ví:</span>
-                      <span className="text-green-600 dark:text-green-400">{calculateActualAmount().toLocaleString('vi-VN')} đ</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* Submit Button */}
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold py-3 px-4 rounded-xl shadow-md transition-all duration-300 flex items-center justify-center text-sm cursor-pointer mt-4"
-                >
-                  {submitting ? (
-                    <>
-                      <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent mr-2"></div>
-                      Đang gửi yêu cầu...
-                    </>
-                  ) : (
-                    <>
-                      <CreditCardIcon className="w-5 h-5 mr-2" />
-                      Nạp thẻ ngay
-                    </>
-                  )}
-                </button>
-              </form>
-
-              {/* Warning box */}
-              <div className="mt-6 p-4 bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/30 rounded-xl flex items-start gap-3">
-                <InformationCircleIcon className="w-5 h-5 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
-                <div>
-                  <h4 className="text-xs font-bold text-amber-800 dark:text-amber-400">LƯU Ý QUAN TRỌNG</h4>
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1 leading-relaxed">
-                    Vui lòng chọn đúng nhà mạng và mệnh giá thẻ. Chọn sai mệnh giá sẽ bị phạt hoặc mất thẻ.
-                  </p>
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1.5 leading-relaxed font-semibold">
-                    Nếu sau 15 phút chưa nhận được số dư, vui lòng vào mục Liên hệ hỗ trợ để được kiểm tra đối soát.
-                  </p>
-                </div>
-              </div>
+            <div className="flex items-start gap-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs text-[#92400E] leading-relaxed">
+              <AlertTriangle className="h-4 w-4 text-[#B45309] shrink-0 mt-0.5" strokeWidth={1.75} />
+              <span>
+                Chọn sai mệnh giá thẻ có thể bị phạt 50% hoặc mất thẻ theo quy định nhà mạng. Vui lòng kiểm tra kỹ trước khi gửi.
+              </span>
             </div>
           </div>
 
-          {/* Card Deposit History */}
-          <div className="lg:col-span-2">
-            <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-xl border border-gray-200 dark:border-slate-800 overflow-hidden">
-              <div className="p-6 border-b border-gray-200 dark:border-slate-800">
-                <h2 className="text-xl font-bold text-gray-900 dark:text-white">Lịch sử nạp thẻ</h2>
-                <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-                  Danh sách thẻ cào bạn đã gửi lên hệ thống
+          {/* Card History Table */}
+          <div className="lg:col-span-2 rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
+            <div className="flex flex-col gap-3 border-b border-[#E2E8F0] p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-[#0F172A]">Lịch sử gửi thẻ cào</h2>
+                <p className="text-xs text-[#475569] font-mono tabular-nums">
+                  Tổng {pagination.total} thẻ đã gửi
                 </p>
               </div>
 
-              {/* Filters */}
-              <div className="p-6 border-b border-gray-200 dark:border-slate-800">
-                <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { value: "", label: "Tất cả" },
+                  { value: "pending", label: "Chờ xử lý" },
+                  { value: "processing", label: "Đang xử lý" },
+                  { value: "completed", label: "Thành công" },
+                  { value: "failed", label: "Thất bại" },
+                ].map((tab) => (
                   <button
-                    onClick={() => handleStatusFilter('')}
-                    className={`px-4 py-2 rounded-xl text-sm font-medium transition-all cursor-pointer ${
-                      statusFilter === ''
-                        ? 'bg-blue-600 text-white shadow-md'
-                        : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700/80'
+                    key={tab.value}
+                    type="button"
+                    onClick={() => handleStatusFilter(tab.value)}
+                    className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                      statusFilter === tab.value
+                        ? "bg-[#059669] text-white"
+                        : "bg-[#F8FAFC] text-[#475569] border border-[#E2E8F0] hover:text-[#0F172A]"
                     }`}
                   >
-                    Tất cả ({pagination.total})
+                    {tab.label}
                   </button>
-                  <button
-                    onClick={() => handleStatusFilter('pending')}
-                    className={`px-4 py-2 rounded-xl text-sm font-medium transition-all cursor-pointer ${
-                      statusFilter === 'pending'
-                        ? 'bg-yellow-600 text-white shadow-md'
-                        : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700/80'
-                    }`}
-                  >
-                    Chờ xử lý
-                  </button>
-                  <button
-                    onClick={() => handleStatusFilter('processing')}
-                    className={`px-4 py-2 rounded-xl text-sm font-medium transition-all cursor-pointer ${
-                      statusFilter === 'processing'
-                        ? 'bg-blue-600 text-white shadow-md'
-                        : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700/80'
-                    }`}
-                  >
-                    Đang xử lý
-                  </button>
-                  <button
-                    onClick={() => handleStatusFilter('completed')}
-                    className={`px-4 py-2 rounded-xl text-sm font-medium transition-all cursor-pointer ${
-                      statusFilter === 'completed'
-                        ? 'bg-green-600 text-white shadow-md'
-                        : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700/80'
-                    }`}
-                  >
-                    Thành công
-                  </button>
-                  <button
-                    onClick={() => handleStatusFilter('failed')}
-                    className={`px-4 py-2 rounded-xl text-sm font-medium transition-all cursor-pointer ${
-                      statusFilter === 'failed'
-                        ? 'bg-red-600 text-white shadow-md'
-                        : 'bg-gray-100 text-gray-700 dark:bg-slate-800 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700/80'
-                    }`}
-                  >
-                    Thất bại
-                  </button>
-                </div>
+                ))}
               </div>
-
-              {/* Table */}
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead className="bg-gray-50 dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-                    <tr>
-                      <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                        #
-                      </th>
-                      <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                        Nhà mạng
-                      </th>
-                      <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                        Serial
-                      </th>
-                      <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                        Pin
-                      </th>
-                      <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                        Mệnh giá
-                      </th>
-                      <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                        Thực nhận
-                      </th>
-                      <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                        Trạng thái
-                      </th>
-                      <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                        Thời gian
-                      </th>
-                      <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                        Lý do
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
-                    {loading ? (
-                      [...Array(5)].map((_, i) => (
-                        <tr key={i}>
-                          <td colSpan={9} className="px-6 py-4">
-                            <div className="animate-pulse h-4 bg-gray-200 dark:bg-slate-700 rounded"></div>
-                          </td>
-                        </tr>
-                      ))
-                    ) : cardDeposits.length === 0 ? (
-                      <tr>
-                        <td colSpan={9} className="px-6 py-8 text-center text-gray-500 dark:text-gray-400">
-                          Chưa có lịch sử nạp thẻ cào nào
-                        </td>
-                      </tr>
-                    ) : (
-                      cardDeposits.map((deposit, index) => (
-                        <tr
-                          key={deposit._id}
-                          className="hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
-                        >
-                          <td className="px-6 py-4 text-gray-900 dark:text-white font-medium">
-                            {(pagination.page - 1) * pagination.limit + index + 1}
-                          </td>
-                          <td className="px-6 py-4 text-gray-900 dark:text-white">
-                            {getCardTypeName(deposit.cardType)}
-                          </td>
-                          <td className="px-6 py-4 text-gray-900 dark:text-white font-mono">
-                            {deposit.serial}
-                          </td>
-                          <td className="px-6 py-4 text-gray-900 dark:text-white font-mono">
-                            {deposit.pin && deposit.pin.length > 4
-                              ? `${'*'.repeat(deposit.pin.length - 4)}${deposit.pin.slice(-4)}`
-                              : '****'}
-                          </td>
-                          <td className="px-6 py-4 text-gray-900 dark:text-white">
-                            {deposit.amount.toLocaleString('vi-VN')} đ
-                          </td>
-                          <td className="px-6 py-4 text-green-600 font-medium">
-                            {deposit.actualAmount.toLocaleString('vi-VN')} đ
-                          </td>
-                          <td className="px-6 py-4 text-center">
-                            <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-medium ${getStatusBadge(deposit.status)}`}>
-                              {getStatusIcon(deposit.status)}
-                              <span className="ml-1">{getStatusText(deposit.status)}</span>
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 text-gray-700 dark:text-gray-300">
-                            {new Date(deposit.createdAt).toLocaleString('vi-VN')}
-                          </td>
-                          <td className="px-6 py-4 text-gray-700 dark:text-gray-300">
-                            {deposit.reason || '-'}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Pagination */}
-              {pagination.pages > 1 && (
-                <div className="flex items-center justify-between px-6 py-4 border-t border-gray-200 dark:border-slate-700">
-                  <p className="text-sm text-gray-600 dark:text-gray-400">
-                    Hiển thị {Math.min((pagination.page - 1) * pagination.limit + 1, pagination.total)} đến{' '}
-                    {Math.min(pagination.page * pagination.limit, pagination.total)} trong tổng số {pagination.total} thẻ
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => handlePageChange(pagination.page - 1)}
-                      disabled={pagination.page === 1}
-                      className="px-4 py-2 rounded-lg bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-300 disabled:opacity-50 hover:bg-gray-200"
-                    >
-                      Trước
-                    </button>
-                    <button
-                      onClick={() => handlePageChange(pagination.page + 1)}
-                      disabled={pagination.page === pagination.pages}
-                      className="px-4 py-2 rounded-lg bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-300 disabled:opacity-50 hover:bg-gray-200"
-                    >
-                      Tiếp
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
+
+            {loading ? (
+              <div className="p-4 space-y-2.5">
+                {[...Array(5)].map((_, i) => (
+                  <Skeleton key={i} className="h-11 w-full" />
+                ))}
+              </div>
+            ) : cardDeposits.length === 0 ? (
+              <div className="p-4">
+                <EmptyState
+                  icon={Receipt}
+                  title="Chưa có giao dịch nạp thẻ"
+                  description="Các thẻ cào bạn gửi lên hệ thống sẽ được đối soát và lưu lịch sử tại đây."
+                />
+              </div>
+            ) : (
+              <>
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-12">#</TableHead>
+                      <TableHead>Nhà mạng</TableHead>
+                      <TableHead>Serial / Mã thẻ</TableHead>
+                      <TableHead className="text-right">Mệnh giá</TableHead>
+                      <TableHead className="text-right">Thực nhận</TableHead>
+                      <TableHead className="text-center">Trạng thái</TableHead>
+                      <TableHead>Thời gian</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {cardDeposits.map((deposit, index) => {
+                      const st = STATUS_MAP[deposit.status] || STATUS_MAP.pending;
+                      const maskedPin =
+                        deposit.pin && deposit.pin.length > 4
+                          ? `${"*".repeat(deposit.pin.length - 4)}${deposit.pin.slice(-4)}`
+                          : "****";
+
+                      return (
+                        <TableRow key={deposit._id}>
+                          <TableCell className="font-mono text-xs text-[#475569] tabular-nums">
+                            {(pagination.page - 1) * pagination.limit + index + 1}
+                          </TableCell>
+                          <TableCell className="font-semibold text-[#0F172A]">
+                            {getCardTypeName(deposit.cardType)}
+                          </TableCell>
+                          <TableCell>
+                            <div className="font-mono text-xs text-[#0F172A] tabular-nums">
+                              SR: {deposit.serial}
+                            </div>
+                            <div className="font-mono text-[11px] text-[#475569] tabular-nums">
+                              PIN: {maskedPin}
+                            </div>
+                            {deposit.reason && (
+                              <div className="mt-0.5 text-[11px] text-red-600">{deposit.reason}</div>
+                            )}
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs font-medium text-[#0F172A] tabular-nums">
+                            {deposit.amount.toLocaleString("vi-VN")}đ
+                          </TableCell>
+                          <TableCell className="text-right font-mono text-xs font-bold text-[#059669] tabular-nums">
+                            {deposit.actualAmount.toLocaleString("vi-VN")}đ
+                          </TableCell>
+                          <TableCell className="text-center">
+                            <Badge variant={st.variant}>{st.label}</Badge>
+                          </TableCell>
+                          <TableCell className="font-mono text-xs text-[#475569] tabular-nums">
+                            {new Date(deposit.createdAt).toLocaleString("vi-VN")}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+
+                {pagination.pages > 1 && (
+                  <div className="flex items-center justify-between border-t border-[#E2E8F0] px-4 py-3">
+                    <span className="font-mono text-xs text-[#475569] tabular-nums">
+                      Trang {pagination.page} / {pagination.pages} ({pagination.total} thẻ)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => handlePageChange(pagination.page - 1)}
+                        disabled={pagination.page === 1}
+                      >
+                        Trước
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() => handlePageChange(pagination.page + 1)}
+                        disabled={pagination.page === pagination.pages}
+                      >
+                        Tiếp
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </div>
       </div>

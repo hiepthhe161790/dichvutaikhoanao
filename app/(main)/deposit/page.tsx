@@ -1,46 +1,51 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import Link from "next/link";
 import { BankStatusAlert } from "./components/BankStatusAlert";
 import { PromotionTable } from "./components/PromotionTable";
 import { DepositModal } from "./components/DepositModal";
 import { ManualDepositModal } from "./components/ManualDepositModal";
 import { toast } from "sonner";
-import { CreditCardIcon, SparklesIcon, BuildingLibraryIcon, BoltIcon, LockClosedIcon, GiftIcon } from "@heroicons/react/24/outline";
+import {
+  QrCode,
+  Landmark,
+  CreditCard,
+  FileText,
+  ArrowLeftRight,
+  Wallet,
+  ArrowRight,
+  AlertCircle,
+} from "lucide-react";
 import { useAuthContext } from "@/lib/context/AuthContext";
 import { useSettingsContext } from "@/lib/context/SettingsContext";
 import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
-import { useEffect } from "react";
+import { Badge } from "@/app/components/ui/badge";
+import { Button } from "@/app/components/ui/button";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
 
 export default function DepositPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
-  const { refreshBalance } = useAuthContext();
+  const { user, refreshBalance } = useAuthContext();
   const { settings, loading, refreshSettings } = useSettingsContext();
 
   useEffect(() => {
     refreshSettings();
   }, []);
 
-  const handleOpenModal = () => {
-    setIsModalOpen(true);
-  };
-
-  const handleCloseModal = () => {
-    setIsModalOpen(false);
-  };
-
   const handleAutoDepositSuccess = (amount: number) => {
-    toast.success("Nạp tiền thành công!", {
-      description: `Hệ thống đã ghi nhận ${amount.toLocaleString("vi-VN")} VNĐ và cộng vào ví của bạn.`,
+    toast.success("Nạp tiền thành công", {
+      description: `Đã cộng ${amount.toLocaleString("vi-VN")}đ vào số dư ví của bạn.`,
       duration: 5000,
     });
     setIsModalOpen(false);
   };
 
   const handleManualDepositSubmitted = (amount: number) => {
-    toast.success("Đã gửi yêu cầu nạp tiền!", {
-      description: `Số tiền: ${amount.toLocaleString("vi-VN")} VNĐ. Admin sẽ đối soát và cộng vào ví trong ít phút.`,
+    toast.success("Đã gửi yêu cầu nạp tiền", {
+      description: `Số tiền ${amount.toLocaleString("vi-VN")}đ đang được đối soát và cộng vào ví.`,
       duration: 5000,
     });
   };
@@ -56,186 +61,164 @@ export default function DepositPage() {
 
   return (
     <ProtectedRoute>
-      <div className="p-4 lg:p-6 space-y-8">
-        {/* Page Header */}
-        <div className="flex items-center gap-3">
-          <div className="relative">
-            <div className="absolute inset-0 bg-gradient-to-br from-green-500 to-emerald-500 rounded-xl blur opacity-50"></div>
-            <div className="relative bg-gradient-to-br from-green-600 to-emerald-600 p-3 rounded-xl shadow-lg">
-              <CreditCardIcon className="w-6 h-6 text-white" />
-            </div>
-          </div>
-          <div>
-            <h1 className="text-gray-900 dark:text-gray-100 flex items-center gap-2 flex-wrap">
-              Nạp Tiền Vào Tài Khoản
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+        {/* Header & Wallet Sub-navigation */}
+        <div className="flex flex-col gap-4 rounded-xl border border-[#E2E8F0] bg-white p-5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg font-bold text-[#0F172A]">Ví & Nạp tiền</h1>
               {loading ? (
-                <span className="w-24 h-5 bg-gray-100 dark:bg-slate-800 rounded-full animate-pulse"></span>
+                <Skeleton className="h-5 w-28" />
               ) : settings?.enableAutoDeposit ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-50 text-green-700 dark:bg-green-950/30 dark:text-green-400 border border-green-200 dark:border-green-800">
-                  <span className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse"></span>
-                  CỔNG NẠP ONLINE
-                </span>
+                <Badge variant="success">Cổng QR tự động 24/7</Badge>
               ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-yellow-50 text-yellow-700 dark:bg-yellow-950/30 dark:text-yellow-400 border border-yellow-200 dark:border-yellow-800">
-                  <span className="w-1.5 h-1.5 bg-yellow-500 rounded-full animate-pulse"></span>
-                  TỰ ĐỘNG BẢO TRÌ
-                </span>
+                <Badge variant="warning">Đang bảo trì tự động</Badge>
               )}
-            </h1>
-            <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-              Nạp tiền nhanh chóng và nhận khuyến mãi hấp dẫn
+            </div>
+            <p className="text-xs text-[#475569]">
+              Số dư hiện tại:{" "}
+              <strong className="font-mono text-sm font-bold text-[#059669] tabular-nums">
+                {(user?.balance ?? 0).toLocaleString("vi-VN")}đ
+              </strong>
             </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button asChild variant="default" size="sm">
+              <Link href="/deposit">
+                <Wallet className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Chuyển khoản QR
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/deposit/card">
+                <CreditCard className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Nạp thẻ cào
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/deposit/invoice">
+                <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Hóa đơn nạp
+              </Link>
+            </Button>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/deposit/transactions">
+                <ArrowLeftRight className="h-3.5 w-3.5" strokeWidth={1.75} />
+                Biến động số dư
+              </Link>
+            </Button>
           </div>
         </div>
 
-        {/* 2 Columns Grid Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Left Column (2/3 width) - Actions & Tables */}
-          <div className="lg:col-span-2 space-y-8">
-            {/* Deposit by Invoice Section */}
-            <div className="space-y-6">
-              <div className="text-center md:text-left space-y-2">
-                <h2 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                  <CreditCardIcon className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                  Phương Thức Nạp Tiền
-                </h2>
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Chọn phương thức nạp tiền phù hợp với bạn
-                </p>
-              </div>
+        {/* Main 2-Column Layout */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3 items-start">
+          <div className="lg:col-span-2 space-y-6">
+            {/* Payment Methods */}
+            <div className="space-y-3">
+              <h2 className="text-sm font-bold text-[#0F172A]">Chọn hình thức chuyển khoản</h2>
 
-              {/* Deposit Methods Buttons */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                {/* PayOS Button */}
-                {loading ? (
-                  <div className="h-48 bg-gray-100 dark:bg-slate-800 rounded-3xl animate-pulse"></div>
-                ) : settings?.enableAutoDeposit ? (
-                  <button
-                    onClick={() => setIsModalOpen(true)}
-                    className="group relative bg-gradient-to-br from-white to-gray-50 dark:from-slate-900 dark:to-slate-800 rounded-3xl shadow-xl border border-purple-200 dark:border-purple-700/50 p-6 hover:shadow-2xl hover:scale-105 transition-all duration-300 overflow-hidden text-left"
-                  >
-                    <div className="absolute inset-0 bg-gradient-to-br from-purple-500/5 via-fuchsia-500/5 to-pink-500/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                    <div className="absolute inset-0 bg-gradient-to-r from-purple-600/20 via-fuchsia-600/20 to-pink-600/20 blur-xl opacity-0 group-hover:opacity-50 transition-opacity"></div>
-
-                    <div className="relative space-y-6">
-                      <div className="flex items-center gap-4">
-                        <div className="w-14 h-14 bg-gradient-to-br from-purple-600 to-fuchsia-600 rounded-2xl flex items-center justify-center shadow-lg text-white font-bold text-2xl">
-                          P
+              {loading ? (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <Skeleton className="h-44 w-full rounded-xl" />
+                  <Skeleton className="h-44 w-full rounded-xl" />
+                </div>
+              ) : !settings?.enableAutoDeposit && !settings?.enableManualDeposit ? (
+                <EmptyState
+                  icon={AlertCircle}
+                  title="Cổng chuyển khoản đang tạm bảo trì"
+                  description="Hệ thống đang nâng cấp kết nối ngân hàng. Bạn có thể nạp tạm qua Thẻ cào hoặc liên hệ hỗ trợ Zalo."
+                  action={
+                    <Button asChild variant="outline">
+                      <Link href="/deposit/card">Chuyển sang Nạp thẻ cào</Link>
+                    </Button>
+                  }
+                />
+              ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {settings?.enableAutoDeposit && (
+                    <button
+                      type="button"
+                      onClick={() => setIsModalOpen(true)}
+                      className="group flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-5 text-left transition-colors hover:border-[#059669] focus:outline-none focus:ring-2 focus:ring-[#059669]/20"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]">
+                            <QrCode className="h-5 w-5" strokeWidth={1.75} />
+                          </div>
+                          <Badge variant="success">Khuyên dùng</Badge>
                         </div>
+
                         <div>
-                          <h3 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                            Nạp Tự Động
-                            <span className="px-2 py-0.5 bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 rounded text-xs font-bold uppercase tracking-wider">
-                              Khuyên Dùng
-                            </span>
+                          <h3 className="text-base font-bold text-[#0F172A]">
+                            Chuyển khoản QR tự động (PayOS)
                           </h3>
-                          <p className="text-sm text-purple-600 dark:text-purple-400 font-medium">Thanh toán tự động qua cổng PayOS</p>
+                          <p className="mt-1 text-xs text-[#475569] leading-relaxed">
+                            Quét mã QR ngân hàng điền sẵn số tiền và nội dung. Cộng tiền vào ví tự động sau 10–30 giây.
+                          </p>
                         </div>
                       </div>
 
-                      <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
-                        Hỗ trợ quét mã QR ngân hàng cực nhanh. Tiền vào tài khoản tự động sau 10-30 giây khi giao dịch thành công.
-                      </p>
-
-                      <div className="flex items-center text-sm font-semibold text-purple-600 dark:text-purple-400 group-hover:translate-x-2 transition-transform">
-                        Bắt đầu nạp &rarr;
+                      <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#059669]">
+                        Tạo mã QR nạp ngay
+                        <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
                       </div>
-                    </div>
-                  </button>
-                ) : null}
+                    </button>
+                  )}
 
-                {/* Manual Bank Transfer Method */}
-                {loading ? (
-                  <div className="h-48 bg-gray-100 dark:bg-slate-800 rounded-3xl animate-pulse"></div>
-                ) : settings?.enableManualDeposit ? (
-                  <button
-                    onClick={() => setIsManualModalOpen(true)}
-                    className="group relative bg-gradient-to-br from-white to-gray-50 dark:from-slate-900 dark:to-slate-800 rounded-3xl shadow-xl border border-orange-200 dark:border-orange-700/50 p-6 hover:shadow-2xl hover:scale-105 transition-all duration-300 overflow-hidden text-left"
-                  >
-                    <div className="absolute inset-0 bg-gradient-to-br from-orange-500/5 via-amber-500/5 to-yellow-500/5 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-                    <div className="absolute inset-0 bg-gradient-to-r from-orange-600/20 via-amber-600/20 to-yellow-600/20 blur-xl opacity-0 group-hover:opacity-50 transition-opacity"></div>
-
-                    <div className="relative space-y-6">
-                      <div className="flex items-center gap-4">
-                        <div className="w-14 h-14 bg-gradient-to-br from-orange-500 to-amber-500 rounded-2xl flex items-center justify-center shadow-lg">
-                          <BuildingLibraryIcon className="w-8 h-8 text-white" />
+                  {settings?.enableManualDeposit && (
+                    <button
+                      type="button"
+                      onClick={() => setIsManualModalOpen(true)}
+                      className="group flex flex-col justify-between rounded-xl border border-[#E2E8F0] bg-white p-5 text-left transition-colors hover:border-[#059669] focus:outline-none focus:ring-2 focus:ring-[#059669]/20"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-[#0F172A]">
+                            <Landmark className="h-5 w-5" strokeWidth={1.75} />
+                          </div>
+                          <Badge variant="secondary">Đối soát 1–5 phút</Badge>
                         </div>
+
                         <div>
-                          <h3 className="text-xl font-bold text-gray-900 dark:text-white">Nạp Thủ Công</h3>
-                          <p className="text-sm text-orange-600 dark:text-orange-400 font-medium">Chuyển khoản VietQR nội dung chỉ định</p>
+                          <h3 className="text-base font-bold text-[#0F172A]">
+                            Chuyển khoản thủ công (VietQR)
+                          </h3>
+                          <p className="mt-1 text-xs text-[#475569] leading-relaxed">
+                            Chuyển trực tiếp vào tài khoản ngân hàng chỉ định kèm nội dung mã đơn. Phù hợp khi cổng tự động bảo trì.
+                          </p>
                         </div>
                       </div>
 
-                      <p className="text-sm text-gray-600 dark:text-gray-400 leading-relaxed">
-                        Chuyển khoản trực tiếp tới tài khoản ngân hàng admin qua mã QR chỉ định nội dung. Admin duyệt đơn sau 1-5 phút.
-                      </p>
-
-                      <div className="flex items-center text-sm font-semibold text-orange-600 dark:text-orange-400 group-hover:translate-x-2 transition-transform">
-                        Bắt đầu nạp &rarr;
+                      <div className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F172A] group-hover:text-[#059669]">
+                        Lấy thông tin chuyển khoản
+                        <ArrowRight className="h-3.5 w-3.5" strokeWidth={1.75} />
                       </div>
-                    </div>
-                  </button>
-                ) : null}
-              </div>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* Promotion Table */}
-            <div>
-              <PromotionTable />
-            </div>
+            {/* Bonus Tier Table */}
+            <PromotionTable />
           </div>
 
-          {/* Right Column (1/3 width) - Sidebar Guidelines & Warnings */}
-          <div className="space-y-6">
+          {/* Right Guidelines */}
+          <div className="lg:sticky lg:top-20">
             <BankStatusAlert />
           </div>
         </div>
 
-        {/* Highlight Stats */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-6">
-          <div className="relative bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-900/20 dark:to-indigo-900/20 border border-blue-200 dark:border-blue-800 rounded-xl p-5 hover:shadow-lg transition-all group overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-r from-blue-400/10 via-indigo-400/10 to-purple-400/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-            <div className="relative">
-              <BoltIcon className="w-8 h-8 text-blue-600 dark:text-blue-400 mb-3" />
-              <h4 className="text-blue-900 dark:text-blue-200 mb-2">Tự Động & Siêu Tốc</h4>
-              <p className="text-sm text-blue-700 dark:text-blue-300">
-                Xử lý giao dịch nạp tiền 24/7 chỉ trong vài giây
-              </p>
-            </div>
-          </div>
-
-          <div className="relative bg-gradient-to-br from-green-50 to-emerald-50 dark:from-green-900/20 dark:to-emerald-900/20 border border-green-200 dark:border-green-800 rounded-xl p-5 hover:shadow-lg transition-all group overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-r from-green-400/10 via-emerald-400/10 to-teal-400/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-            <div className="relative">
-              <LockClosedIcon className="w-8 h-8 text-green-600 dark:text-green-400 mb-3" />
-              <h4 className="text-green-900 dark:text-green-200 mb-2">An Toàn Tuyệt Đối</h4>
-              <p className="text-sm text-green-700 dark:text-green-300">
-                Mã hóa SSL và bảo mật cao nhất
-              </p>
-            </div>
-          </div>
-
-          <div className="relative bg-gradient-to-br from-orange-50 to-pink-50 dark:from-orange-900/20 dark:to-pink-900/20 border border-orange-200 dark:border-orange-800 rounded-xl p-5 hover:shadow-lg transition-all group overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-to-r from-orange-400/10 via-pink-400/10 to-rose-400/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
-            <div className="relative">
-              <GiftIcon className="w-8 h-8 text-orange-600 dark:text-orange-400 mb-3" />
-              <h4 className="text-orange-900 dark:text-orange-200 mb-2">Khuyến Mãi Lớn</h4>
-              <p className="text-sm text-orange-700 dark:text-orange-300">
-                Nhận thêm tới 5% khi nạp lớn
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Deposit Modal (PayOS) */}
+        {/* Modals */}
         <DepositModal
           isOpen={isModalOpen}
-          onClose={handleCloseModal}
+          onClose={() => setIsModalOpen(false)}
           onCreateInvoice={handleAutoDepositSuccess}
           onPaymentSuccess={handlePaymentSuccess}
         />
 
-        {/* Manual Deposit Modal (VietQR) */}
         <ManualDepositModal
           isOpen={isManualModalOpen}
           onClose={() => setIsManualModalOpen(false)}

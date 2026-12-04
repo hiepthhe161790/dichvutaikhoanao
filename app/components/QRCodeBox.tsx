@@ -4,10 +4,10 @@ import { QRCodeSVG } from "qrcode.react";
 
 export default function QRCodeBox({ value }: { value: string }) {
   return (
-    <div className="flex items-center justify-center p-2 sm:p-4 bg-white rounded-xl shadow-inner max-w-full overflow-hidden">
+    <div className="inline-flex items-center justify-center rounded-xl border border-[#E2E8F0] bg-white p-3">
       <QRCodeSVG
         value={value}
-        size={220}
+        size={216}
         level="H"
         includeMargin={true}
         className="max-w-full h-auto"
