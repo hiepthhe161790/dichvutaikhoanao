@@ -1,9 +1,28 @@
+"use client";
+
 import { useState, useEffect } from "react";
-import { Edit2, Trash2, CheckCircle, XCircle, RefreshCw } from "lucide-react";
+import { Pencil, Trash2, CheckCircle2, XCircle, RefreshCw, Globe } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/app/components/ui/button";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import { ConfirmDialog } from "@/app/components/ui/confirm-dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/app/components/ui/table";
 
 export function ProvidersListTab({ onEdit }: { onEdit: (id: string) => void }) {
   const [providers, setProviders] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [testingId, setTestingId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     fetchProviders();
@@ -15,103 +34,202 @@ export function ProvidersListTab({ onEdit }: { onEdit: (id: string) => void }) {
       const res = await fetch("/api/admin/external-providers");
       const data = await res.json();
       if (data.success) {
-        setProviders(data.data);
+        setProviders(data.data || []);
+      } else {
+        toast.error(data.error || "Không thể tải danh sách nguồn API");
       }
-    } catch (error) {
-      console.error("Failed to fetch providers", error);
+    } catch {
+      toast.error("Lỗi kết nối khi tải danh sách nguồn API");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Xóa provider này có thể làm lỗi các mapping đang dùng. Bạn có chắc?")) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
     try {
-      const res = await fetch(`/api/admin/external-providers/${id}`, { method: "DELETE" });
-      if (res.ok) fetchProviders();
-    } catch (e) {
-      console.error(e);
+      setDeleting(true);
+      const res = await fetch(`/api/admin/external-providers/${deleteTarget._id}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        toast.success("Đã xóa cấu hình nguồn API");
+        setDeleteTarget(null);
+        fetchProviders();
+      } else {
+        toast.error("Không thể xóa nguồn API này");
+      }
+    } catch {
+      toast.error("Lỗi kết nối khi xóa nguồn API");
+    } finally {
+      setDeleting(false);
     }
   };
 
   const handleTest = async (id: string) => {
     try {
-      const res = await fetch(`/api/admin/external-providers/${id}/test`, { method: "POST" });
+      setTestingId(id);
+      const res = await fetch(`/api/admin/external-providers/${id}/test`, {
+        method: "POST",
+      });
       const data = await res.json();
       if (data.success) {
-        alert(`Test thành công! Số dư: ${data.data.balance !== undefined ? data.data.balance : "Không xác định"}`);
+        toast.success(
+          `Kết nối thành công! Số dư đối tác: ${
+            data.data?.balance !== undefined
+              ? `${Number(data.data.balance).toLocaleString("vi-VN")}đ`
+              : "Không xác định"
+          }`
+        );
         fetchProviders();
       } else {
-        alert("Test thất bại: " + data.error);
+        toast.error(`Kiểm tra kết nối thất bại: ${data.error || "Lỗi phản hồi"}`);
       }
-    } catch (e) {
-      alert("Test thất bại!");
+    } catch {
+      toast.error("Kiểm tra kết nối thất bại");
+    } finally {
+      setTestingId(null);
     }
   };
 
-  if (loading) return <div className="p-4 text-center">Đang tải...</div>;
+  if (loading) {
+    return (
+      <div className="space-y-2.5">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-10 w-full" />
+        ))}
+      </div>
+    );
+  }
+
+  if (providers.length === 0) {
+    return (
+      <EmptyState
+        icon={Globe}
+        title="Chưa có nhà cung cấp API ngoài"
+        description="Thêm cấu hình API đối tác để tự động lấy hàng khi kho nội bộ hết tồn."
+        className="border-dashed"
+      />
+    );
+  }
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm text-left text-gray-500">
-        <thead className="text-xs text-gray-700 uppercase bg-gray-50">
-          <tr>
-            <th className="px-4 py-3">Tên Provider</th>
-            <th className="px-4 py-3">Base URL</th>
-            <th className="px-4 py-3">Trạng thái</th>
-            <th className="px-4 py-3">Health / Balance</th>
-            <th className="px-4 py-3">Thống kê mua</th>
-            <th className="px-4 py-3 text-right">Thao tác</th>
-          </tr>
-        </thead>
-        <tbody>
-          {providers.map((p) => (
-            <tr key={p._id} className="border-b hover:bg-gray-50">
-              <td className="px-4 py-3 font-medium text-gray-900">
-                {p.name}
-                <div className="text-xs text-gray-400">{p.slug}</div>
-              </td>
-              <td className="px-4 py-3 text-xs">{p.baseUrl}</td>
-              <td className="px-4 py-3">
-                <span className={`px-2 py-1 text-xs rounded-full ${
-                  p.status === "active" ? "bg-green-100 text-green-800" :
-                  p.status === "testing" ? "bg-yellow-100 text-yellow-800" : "bg-red-100 text-red-800"
-                }`}>
-                  {p.status}
-                </span>
-              </td>
-              <td className="px-4 py-3">
-                <div className="flex items-center gap-1">
-                  {p.isHealthy ? <CheckCircle className="w-4 h-4 text-green-500" /> : <XCircle className="w-4 h-4 text-red-500" />}
-                  <span>{p.lastKnownBalance !== undefined ? `${p.lastKnownBalance} đ` : "-"}</span>
-                </div>
-              </td>
-              <td className="px-4 py-3">
-                <span className="text-green-600">{p.totalSuccessOrders || 0}</span>
-                <span className="text-gray-400"> / {p.totalOrdersPlaced || 0}</span>
-              </td>
-              <td className="px-4 py-3 text-right flex justify-end gap-2">
-                <button onClick={() => handleTest(p._id)} className="p-1 text-blue-600 hover:bg-blue-50 rounded" title="Test Connection">
-                  <RefreshCw className="w-4 h-4" />
-                </button>
-                <button onClick={() => onEdit(p._id)} className="p-1 text-gray-600 hover:bg-gray-200 rounded">
-                  <Edit2 className="w-4 h-4" />
-                </button>
-                <button onClick={() => handleDelete(p._id)} className="p-1 text-red-600 hover:bg-red-50 rounded">
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </td>
-            </tr>
-          ))}
-          {providers.length === 0 && (
-            <tr>
-              <td colSpan={6} className="px-4 py-8 text-center text-gray-500">
-                Chưa có nhà cung cấp API ngoài nào.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <div className="overflow-hidden rounded-xl border border-[#E2E8F0]">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Nhà cung cấp</TableHead>
+              <TableHead>Base URL</TableHead>
+              <TableHead className="text-center">Trạng thái</TableHead>
+              <TableHead>Kết nối / Số dư</TableHead>
+              <TableHead className="text-right">Đơn thành công</TableHead>
+              <TableHead className="text-right">Thao tác</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {providers.map((p) => (
+              <TableRow key={p._id}>
+                <TableCell>
+                  <p className="font-medium text-[#0F172A]">{p.name}</p>
+                  <p className="font-mono text-xs text-[#64748B]">{p.slug}</p>
+                </TableCell>
+                <TableCell className="font-mono text-xs text-[#475569]">
+                  {p.baseUrl}
+                </TableCell>
+                <TableCell className="text-center">
+                  <Badge
+                    variant={
+                      p.status === "active"
+                        ? "success"
+                        : p.status === "testing"
+                        ? "warning"
+                        : "secondary"
+                    }
+                  >
+                    {p.status === "active"
+                      ? "Đang bán"
+                      : p.status === "testing"
+                      ? "Thử nghiệm"
+                      : "Tạm ngưng"}
+                  </Badge>
+                </TableCell>
+                <TableCell>
+                  <div className="flex items-center gap-1.5 font-mono text-xs tabular-nums">
+                    {p.isHealthy ? (
+                      <CheckCircle2 className="size-4 text-[#059669]" strokeWidth={1.75} />
+                    ) : (
+                      <XCircle className="size-4 text-[#DC2626]" strokeWidth={1.75} />
+                    )}
+                    <span className="text-[#0F172A]">
+                      {p.lastKnownBalance !== undefined
+                        ? `${Number(p.lastKnownBalance).toLocaleString("vi-VN")}đ`
+                        : "—"}
+                    </span>
+                  </div>
+                </TableCell>
+                <TableCell className="text-right font-mono text-xs tabular-nums">
+                  <span className="font-semibold text-[#059669]">
+                    {p.totalSuccessOrders || 0}
+                  </span>
+                  <span className="text-[#94A3B8]">
+                    {" "}
+                    / {p.totalOrdersPlaced || 0}
+                  </span>
+                </TableCell>
+                <TableCell className="text-right">
+                  <div className="inline-flex items-center justify-end gap-1">
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => handleTest(p._id)}
+                      disabled={testingId === p._id}
+                      title="Kiểm tra kết nối & số dư"
+                    >
+                      <RefreshCw
+                        className={`size-3.5 ${testingId === p._id ? "animate-spin" : ""}`}
+                        strokeWidth={1.75}
+                      />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      onClick={() => onEdit(p._id)}
+                      title="Chỉnh sửa"
+                    >
+                      <Pencil className="size-3.5" strokeWidth={1.75} />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                      onClick={() => setDeleteTarget(p)}
+                      title="Xóa cấu hình"
+                    >
+                      <Trash2 className="size-3.5" strokeWidth={1.75} />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Xóa nguồn API đối tác?"
+        description={
+          deleteTarget
+            ? `Xóa "${deleteTarget.name}" có thể ảnh hưởng các liên kết sản phẩm đang trỏ về nguồn này.`
+            : undefined
+        }
+        confirmText="Xóa nguồn API"
+        variant="destructive"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+      />
+    </>
   );
 }

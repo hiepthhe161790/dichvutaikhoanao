@@ -1,10 +1,44 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Search, Eye, Edit2, Trash2, CheckCircle, XCircle, Clock, AlertCircle, RefreshCw } from "lucide-react";
+import {
+  Search,
+  Eye,
+  Pencil,
+  Trash2,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  RefreshCw,
+  Mail,
+  ListChecks,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useAuthContext } from "@/lib/context/AuthContext";
 import { ROLE_POLICIES, Role } from "@/lib/config/permissions";
+import { StatCard } from "../components/StatCard";
+import { Button } from "@/app/components/ui/button";
+import { Input } from "@/app/components/ui/input";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import { ConfirmDialog } from "@/app/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/app/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/app/components/ui/table";
 
 interface ProductLink {
   url: string;
@@ -38,7 +72,7 @@ interface ServiceOrder {
   note?: string;
   totalPrice: number;
   basePrice: number;
-  status: 'pending' | 'processing' | 'completed' | 'cancelled' | 'refunded' | 'failed';
+  status: "pending" | "processing" | "completed" | "cancelled" | "refunded" | "failed";
   paymentStatus: string;
   createdAt: string;
   updatedAt: string;
@@ -57,29 +91,34 @@ interface Stats {
 export function ServiceOrdersPage() {
   const { user } = useAuthContext();
   const [orders, setOrders] = useState<ServiceOrder[]>([]);
-  const [filteredOrders, setFilteredOrders] = useState<ServiceOrder[]>([]);
   const [stats, setStats] = useState<Stats[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [filterPlatform, setFilterPlatform] = useState<string>("all");
-  const [filterServiceClass, setFilterServiceClass] = useState<string>("all"); // 'all', 'order', 'buff'
+  const [filterServiceClass, setFilterServiceClass] = useState<string>("all");
   const [selectedOrder, setSelectedOrder] = useState<ServiceOrder | null>(null);
   const [isDetailModalOpen, setIsDetailModalOpen] = useState(false);
   const [isUpdateModalOpen, setIsUpdateModalOpen] = useState(false);
-  
+
   // Update form state
   const [updateStatus, setUpdateStatus] = useState<string>("");
   const [failureReason, setFailureReason] = useState("");
   const [refundAmount, setRefundAmount] = useState(0);
-
-  // Email notifications states (Sprint 4)
   const [sendEmail, setSendEmail] = useState(false);
   const [customMessage, setCustomMessage] = useState("");
+  const [confirmUpdateOpen, setConfirmUpdateOpen] = useState(false);
+  const [updatingOrder, setUpdatingOrder] = useState(false);
+
+  // Manual Email states
   const [isManualMailOpen, setIsManualMailOpen] = useState(false);
   const [mailSubject, setMailSubject] = useState("");
   const [mailMessage, setMailMessage] = useState("");
   const [sendingMail, setSendingMail] = useState(false);
+
+  // Delete state
+  const [deleteTarget, setDeleteTarget] = useState<ServiceOrder | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -88,12 +127,12 @@ export function ServiceOrdersPage() {
 
   const platforms = ["tiktok", "shopee", "lazada", "facebook", "instagram", "youtube"];
   const statuses = [
-    { value: "pending", label: "Chờ xử lý", color: "yellow" },
-    { value: "processing", label: "Đang xử lý", color: "blue" },
-    { value: "completed", label: "Hoàn thành", color: "green" },
-    { value: "cancelled", label: "Đã hủy", color: "gray" },
-    { value: "refunded", label: "Hoàn tiền", color: "purple" },
-    { value: "failed", label: "Thất bại", color: "red" }
+    { value: "pending", label: "Chờ xử lý" },
+    { value: "processing", label: "Đang xử lý" },
+    { value: "completed", label: "Hoàn thành" },
+    { value: "cancelled", label: "Đã hủy" },
+    { value: "refunded", label: "Hoàn tiền" },
+    { value: "failed", label: "Thất bại" },
   ];
 
   useEffect(() => {
@@ -108,9 +147,9 @@ export function ServiceOrdersPage() {
       setLoading(true);
       const params = new URLSearchParams({
         page: currentPage.toString(),
-        limit: itemsPerPage.toString()
+        limit: itemsPerPage.toString(),
       });
-      
+
       if (filterStatus !== "all") params.append("status", filterStatus);
       if (filterPlatform !== "all") params.append("platform", filterPlatform);
       if (filterServiceClass !== "all") params.append("serviceClass", filterServiceClass);
@@ -118,15 +157,14 @@ export function ServiceOrdersPage() {
 
       const response = await fetch(`/api/admin/service-orders?${params}`);
       const data = await response.json();
-      
+
       if (data.success) {
-        setOrders(data.data);
-        setTotalItems(data.pagination.total);
+        setOrders(data.data || []);
+        setTotalItems(data.pagination?.total || 0);
         setStats(data.stats || []);
       }
-    } catch (error) {
-      console.error("Failed to fetch orders:", error);
-      toast.error("Không thể tải danh sách đơn hàng");
+    } catch {
+      toast.error("Không thể tải danh sách đơn dịch vụ");
     } finally {
       setLoading(false);
     }
@@ -134,6 +172,7 @@ export function ServiceOrdersPage() {
 
   const handleViewDetail = (order: ServiceOrder) => {
     setSelectedOrder(order);
+    setIsManualMailOpen(false);
     setIsDetailModalOpen(true);
   };
 
@@ -147,33 +186,19 @@ export function ServiceOrdersPage() {
     setIsUpdateModalOpen(true);
   };
 
-  const handleUpdateOrder = async () => {
+  const handleRequestUpdateOrder = () => {
     if (!selectedOrder || !updateStatus) {
       toast.error("Vui lòng chọn trạng thái");
       return;
     }
+    setConfirmUpdateOpen(true);
+  };
 
-    const statusLabels: Record<string, string> = {
-      pending: 'Chờ xử lý',
-      processing: 'Đang xử lý',
-      completed: 'Hoàn thành',
-      cancelled: 'Đã hủy',
-      refunded: 'Hoàn tiền',
-      failed: 'Thất bại'
-    };
-
-    const refundInfoMsg =
-      updateStatus === 'refunded'
-        ? ` và hoàn trả ${(refundAmount || selectedOrder.totalPrice).toLocaleString('vi-VN')}đ vào ví khách?`
-        : (updateStatus === 'cancelled' || updateStatus === 'failed') && selectedOrder.paymentStatus === 'paid'
-        ? ` và tự động hoàn trả 100% (${selectedOrder.totalPrice.toLocaleString('vi-VN')}đ) vào ví khách hàng?`
-        : '?';
-    const confirmMsg = `Bạn chắc chắn muốn chuyển trạng thái đơn hàng #${selectedOrder._id.slice(-6).toUpperCase()} sang [${statusLabels[updateStatus] || updateStatus}]${refundInfoMsg}`;
-    if (!window.confirm(confirmMsg)) {
-      return;
-    }
+  const handleConfirmUpdateOrder = async () => {
+    if (!selectedOrder || !updateStatus) return;
 
     try {
+      setUpdatingOrder(true);
       const response = await fetch("/api/admin/service-orders", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -183,21 +208,23 @@ export function ServiceOrdersPage() {
           failureReason: updateStatus === "failed" ? failureReason : undefined,
           refundAmount: updateStatus === "refunded" ? refundAmount : undefined,
           sendEmail,
-          customMessage: sendEmail && customMessage.trim() ? customMessage : undefined
-        })
+          customMessage: sendEmail && customMessage.trim() ? customMessage : undefined,
+        }),
       });
 
       const data = await response.json();
       if (data.success) {
-        toast.success("Cập nhật đơn hàng thành công");
+        toast.success("Đã cập nhật trạng thái đơn dịch vụ");
+        setConfirmUpdateOpen(false);
         setIsUpdateModalOpen(false);
         fetchOrders();
       } else {
         toast.error(data.error || "Cập nhật thất bại");
       }
-    } catch (error) {
-      console.error("Update error:", error);
-      toast.error("Có lỗi xảy ra");
+    } catch {
+      toast.error("Có lỗi kết nối máy chủ");
+    } finally {
+      setUpdatingOrder(false);
     }
   };
 
@@ -217,160 +244,161 @@ export function ServiceOrdersPage() {
           action: "send-manual-email",
           orderId: selectedOrder._id,
           subject: mailSubject,
-          message: mailMessage
-        })
+          message: mailMessage,
+        }),
       });
 
       const data = await response.json();
       if (data.success) {
-        toast.success("Đã gửi email hỗ trợ thành công");
+        toast.success("Đã gửi email hỗ trợ tới khách hàng");
         setIsManualMailOpen(false);
         setMailSubject("");
         setMailMessage("");
       } else {
         toast.error(data.error || "Gửi email thất bại");
       }
-    } catch (error) {
-      console.error("Send mail error:", error);
+    } catch {
       toast.error("Có lỗi xảy ra khi gửi email");
     } finally {
       setSendingMail(false);
     }
   };
 
-  const handleDeleteOrder = async (orderId: string) => {
-    if (!confirm("Bạn chắc chắn muốn xóa đơn hàng này?")) return;
+  const handleConfirmDeleteOrder = async () => {
+    if (!deleteTarget) return;
 
     try {
-      const response = await fetch(`/api/admin/service-orders?id=${orderId}`, {
-        method: "DELETE"
+      setDeleting(true);
+      const response = await fetch(`/api/admin/service-orders?id=${deleteTarget._id}`, {
+        method: "DELETE",
       });
 
       if (response.ok) {
-        toast.success("Đã xóa đơn hàng");
+        toast.success("Đã xóa đơn dịch vụ");
+        setDeleteTarget(null);
         fetchOrders();
       } else {
-        toast.error("Xóa thất bại");
+        toast.error("Xóa đơn dịch vụ thất bại");
       }
-    } catch (error) {
-      console.error("Delete error:", error);
-      toast.error("Có lỗi xảy ra");
+    } catch {
+      toast.error("Có lỗi kết nối máy chủ");
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const getStatusBadge = (status: string) => {
-    const statusInfo = statuses.find(s => s.value === status);
-    const colors: Record<string, string> = {
-      yellow: "bg-yellow-100 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-400",
-      blue: "bg-blue-100 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400",
-      green: "bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400",
-      gray: "bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-400",
-      purple: "bg-purple-100 dark:bg-purple-900/20 text-purple-700 dark:text-purple-400",
-      red: "bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400"
-    };
-    return (
-      <span className={`px-2 py-1 rounded text-xs font-medium ${colors[statusInfo?.color || "gray"]}`}>
-        {statusInfo?.label || status}
-      </span>
-    );
+  const renderStatusBadge = (status: string) => {
+    switch (status) {
+      case "completed":
+        return <Badge variant="success">Hoàn thành</Badge>;
+      case "processing":
+        return <Badge variant="info">Đang xử lý</Badge>;
+      case "pending":
+        return <Badge variant="warning">Chờ xử lý</Badge>;
+      case "refunded":
+        return <Badge variant="info">Hoàn tiền</Badge>;
+      case "failed":
+        return <Badge variant="destructive">Thất bại</Badge>;
+      case "cancelled":
+        return <Badge variant="secondary">Đã hủy</Badge>;
+      default:
+        return <Badge variant="secondary">{status}</Badge>;
+    }
   };
 
-  const getPlatformColor = (platform: string) => {
-    const colors: Record<string, string> = {
-      tiktok: "bg-pink-100 dark:bg-pink-900/20 text-pink-700 dark:text-pink-400",
-      shopee: "bg-orange-100 dark:bg-orange-900/20 text-orange-700 dark:text-orange-400",
-      lazada: "bg-blue-100 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400",
-      facebook: "bg-indigo-100 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-400",
-      instagram: "bg-purple-100 dark:bg-purple-900/20 text-purple-700 dark:text-purple-400",
-      youtube: "bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400"
-    };
-    return colors[platform] || "bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300";
+  const statusLabels: Record<string, string> = {
+    pending: "Chờ xử lý",
+    processing: "Đang xử lý",
+    completed: "Hoàn thành",
+    cancelled: "Đã hủy",
+    refunded: "Hoàn tiền",
+    failed: "Thất bại",
   };
 
-  const totalPages = Math.ceil(totalItems / itemsPerPage);
+  const getUpdateConfirmDescription = () => {
+    if (!selectedOrder) return "";
+    const shortId = selectedOrder._id.slice(-6).toUpperCase();
+    const targetLabel = statusLabels[updateStatus] || updateStatus;
+    if (updateStatus === "refunded") {
+      return `Chuyển đơn #${shortId} sang "${targetLabel}" và hoàn trả ${(refundAmount || selectedOrder.totalPrice).toLocaleString("vi-VN")}đ vào ví khách hàng.`;
+    }
+    if (
+      (updateStatus === "cancelled" || updateStatus === "failed") &&
+      selectedOrder.paymentStatus === "paid"
+    ) {
+      return `Chuyển đơn #${shortId} sang "${targetLabel}" và tự động hoàn trả 100% (${selectedOrder.totalPrice.toLocaleString("vi-VN")}đ) vào ví khách hàng.`;
+    }
+    return `Chuyển trạng thái đơn dịch vụ #${shortId} sang "${targetLabel}".`;
+  };
+
+  const totalPages = Math.max(1, Math.ceil(totalItems / itemsPerPage));
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex justify-between items-center">
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Quản lý Service Orders</h1>
-        <div className="mt-3 text-sm text-gray-600 dark:text-gray-400 flex items-center justify-between">
-          <span>Tìm thấy <span className="font-semibold">{totalItems}</span> đơn dịch vụ</span>
-          <button 
-            onClick={fetchOrders}
-            className="flex items-center gap-1 text-blue-600 hover:text-blue-700"
-          >
-            <RefreshCw size={14} className={loading ? "animate-spin" : ""} />
-            Làm mới
-          </button>
-        </div>
-      </div>
-
-      {/* Statistics Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-yellow-50 dark:bg-yellow-900/20 rounded-lg p-4 border border-yellow-200 dark:border-yellow-800">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-yellow-600 dark:text-yellow-400">Chờ xử lý</p>
-              <p className="text-2xl font-bold text-yellow-700 dark:text-yellow-300">
-                {stats.find(s => s._id === "pending")?.count || 0}
-              </p>
-            </div>
-            <Clock className="w-10 h-10 text-yellow-500" />
-          </div>
-        </div>
-
-        <div className="bg-blue-50 dark:bg-blue-900/20 rounded-lg p-4 border border-blue-200 dark:border-blue-800">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-blue-600 dark:text-blue-400">Đang xử lý</p>
-              <p className="text-2xl font-bold text-blue-700 dark:text-blue-300">
-                {stats.find(s => s._id === "processing")?.count || 0}
-              </p>
-            </div>
-            <RefreshCw className="w-10 h-10 text-blue-500" />
-          </div>
-        </div>
-
-        <div className="bg-green-50 dark:bg-green-900/20 rounded-lg p-4 border border-green-200 dark:border-green-800">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-green-600 dark:text-green-400">Hoàn thành</p>
-              <p className="text-2xl font-bold text-green-700 dark:text-green-300">
-                {stats.find(s => s._id === "completed")?.count || 0}
-              </p>
-            </div>
-            <CheckCircle className="w-10 h-10 text-green-500" />
-          </div>
-        </div>
-
-        <div className="bg-red-50 dark:bg-red-900/20 rounded-lg p-4 border border-red-200 dark:border-red-800">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm text-red-600 dark:text-red-400">Thất bại</p>
-              <p className="text-2xl font-bold text-red-700 dark:text-red-300">
-                {stats.find(s => s._id === "failed")?.count || 0}
-              </p>
-            </div>
-            <XCircle className="w-10 h-10 text-red-500" />
-          </div>
-        </div>
+    <div className="space-y-4">
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+        <StatCard
+          icon={<Clock className="size-4 text-[#D97706]" strokeWidth={1.75} />}
+          title="Chờ xử lý"
+          value={(stats.find((s) => s._id === "pending")?.count || 0).toString()}
+          bgColor="bg-[#FFFBEB] border-[#FDE68A]"
+        />
+        <StatCard
+          icon={<RefreshCw className="size-4 text-[#0284C7]" strokeWidth={1.75} />}
+          title="Đang chạy tiến trình"
+          value={(stats.find((s) => s._id === "processing")?.count || 0).toString()}
+          bgColor="bg-[#F0F9FF] border-[#BAE6FD]"
+        />
+        <StatCard
+          icon={<CheckCircle2 className="size-4 text-[#059669]" strokeWidth={1.75} />}
+          title="Đã hoàn thành"
+          value={(stats.find((s) => s._id === "completed")?.count || 0).toString()}
+          color="text-[#059669]"
+          bgColor="bg-[#ECFDF5] border-[#A7F3D0]"
+        />
+        <StatCard
+          icon={<XCircle className="size-4 text-[#DC2626]" strokeWidth={1.75} />}
+          title="Lỗi / Thất bại"
+          value={(stats.find((s) => s._id === "failed")?.count || 0).toString()}
+          color="text-[#DC2626]"
+          bgColor="bg-[#FEF2F2] border-[#FECACA]"
+        />
       </div>
 
       {/* Filters */}
-      <div className="bg-white dark:bg-slate-900 rounded-lg p-4 border border-gray-200 dark:border-slate-700">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-[#64748B]">
+            Tìm thấy{" "}
+            <strong className="font-mono font-semibold tabular-nums text-[#0F172A]">
+              {totalItems}
+            </strong>{" "}
+            đơn dịch vụ
+          </span>
+          <Button variant="outline" size="sm" onClick={fetchOrders}>
+            <RefreshCw
+              className={`size-3.5 ${loading ? "animate-spin" : ""}`}
+              strokeWidth={1.75}
+            />
+            Làm mới
+          </Button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           <div className="relative">
-            <Search size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-            <input
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#94A3B8]"
+              strokeWidth={1.75}
+            />
+            <Input
               type="text"
-              placeholder="Tìm theo ID, Email, Username, Loại dịch vụ..."
+              placeholder="Tìm ID, email, loại dịch vụ..."
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
                 setCurrentPage(1);
               }}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="pl-9"
             />
           </div>
 
@@ -380,11 +408,11 @@ export function ServiceOrdersPage() {
               setFilterServiceClass(e.target.value);
               setCurrentPage(1);
             }}
-            className="px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100"
+            className="flex h-9 rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#059669]"
           >
-            <option value="all">Tất cả Phân Loại</option>
-            <option value="order">Chỉ Đơn Đặt Hộ</option>
-            <option value="buff">Chỉ Tương Tác (Follow, Like...)</option>
+            <option value="all">Tất cả phân loại</option>
+            <option value="order">Đơn đặt hộ</option>
+            <option value="buff">Tương tác (Follow, Like...)</option>
           </select>
 
           <select
@@ -393,11 +421,13 @@ export function ServiceOrdersPage() {
               setFilterStatus(e.target.value);
               setCurrentPage(1);
             }}
-            className="px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100"
+            className="flex h-9 rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#059669]"
           >
             <option value="all">Tất cả trạng thái</option>
-            {statuses.map(s => (
-              <option key={s.value} value={s.value}>{s.label}</option>
+            {statuses.map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
             ))}
           </select>
 
@@ -407,437 +437,505 @@ export function ServiceOrdersPage() {
               setFilterPlatform(e.target.value);
               setCurrentPage(1);
             }}
-            className="px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100"
+            className="flex h-9 rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm capitalize text-[#0F172A] outline-none focus:border-[#059669]"
           >
-            <option value="all">Tất cả Platform</option>
-            {platforms.map(p => (
-              <option key={p} value={p}>{p}</option>
+            <option value="all">Tất cả nền tảng</option>
+            {platforms.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
             ))}
           </select>
         </div>
       </div>
 
       {/* Table */}
-      {loading ? (
-        <div className="text-center py-12">
-          <p className="text-gray-500 dark:text-gray-400">Đang tải dữ liệu...</p>
-        </div>
-      ) : (
-        <div className="bg-white dark:bg-slate-900 rounded-lg overflow-hidden border border-gray-200 dark:border-slate-700">
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gray-100 dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-                <tr>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-900 dark:text-white">Order ID</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-900 dark:text-white">Khách hàng</th>
-                  <th className="px-4 py-3 text-left text-sm font-semibold text-gray-900 dark:text-white">Dịch vụ</th>
-                  <th className="px-4 py-3 text-center text-sm font-semibold text-gray-900 dark:text-white">Platform</th>
-                  <th className="px-4 py-3 text-right text-sm font-semibold text-gray-900 dark:text-white">Giá</th>
-                  <th className="px-4 py-3 text-center text-sm font-semibold text-gray-900 dark:text-white">Trạng thái</th>
-                  <th className="px-4 py-3 text-center text-sm font-semibold text-gray-900 dark:text-white">Thời gian</th>
-                  <th className="px-4 py-3 text-right text-sm font-semibold text-gray-900 dark:text-white">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
-                {orders.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} className="px-6 py-12 text-center text-gray-500 dark:text-gray-400">
-                      Không tìm thấy đơn dịch vụ nào
-                    </td>
-                  </tr>
-                ) : (
-                  orders.map((order) => (
-                    <tr key={order._id} className="hover:bg-gray-50 dark:hover:bg-slate-800/50 transition border-b border-gray-100 dark:border-slate-700 last:border-0">
-                      <td className="px-4 py-3 text-xs font-mono text-gray-600 dark:text-gray-400">
-                        {order._id.substring(0, 8)}...
-                      </td>
-                      <td className="px-4 py-3">
-                        <div>
-                          <p className="text-sm font-medium text-gray-900 dark:text-white">
-                            {order.userId.fullName || order.userId.username || "N/A"}
-                          </p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400">{order.userId.email}</p>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div>
-                          <p className="text-sm font-medium text-gray-900 dark:text-white">{order.serviceType}</p>
-                          <p className="text-xs text-gray-500 dark:text-gray-400">{order.serverName}</p>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <span className={`px-2 py-1 rounded text-xs font-medium ${getPlatformColor(order.platform)}`}>
-                          {order.platform}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <span className="font-semibold text-gray-900 dark:text-white">
-                          {order.totalPrice.toLocaleString("vi-VN")}đ
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        {getStatusBadge(order.status)}
-                      </td>
-                      <td className="px-4 py-3 text-center text-xs text-gray-600 dark:text-gray-400">
-                        {new Date(order.createdAt).toLocaleDateString("vi-VN")}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <div className="flex justify-end gap-2">
-                          <button
-                            onClick={() => handleViewDetail(order)}
-                            className="p-2 text-blue-600 hover:bg-blue-100 dark:hover:bg-slate-800 rounded transition"
-                            title="Xem chi tiết"
-                          >
-                            <Eye size={18} />
-                          </button>
-                          <button
-                             onClick={() => handleOpenUpdateModal(order)}
-                             className="p-2 text-green-600 hover:bg-green-100 dark:hover:bg-slate-800 rounded transition"
-                             title="Cập nhật"
-                           >
-                             <Edit2 size={18} />
-                           </button>
-                           {ROLE_POLICIES[user?.role as Role]?.actions?.deleteServiceOrder && (
-                             <button
-                               onClick={() => handleDeleteOrder(order._id)}
-                               className="p-2 text-red-600 hover:bg-red-100 dark:hover:bg-slate-800 rounded transition"
-                               title="Xóa"
-                             >
-                               <Trash2 size={18} />
-                             </button>
-                           )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+      <div className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
+        {loading ? (
+          <div className="space-y-2.5 p-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-11 w-full" />
+            ))}
           </div>
-        </div>
-      )}
+        ) : orders.length === 0 ? (
+          <EmptyState
+            icon={ListChecks}
+            title="Không tìm thấy đơn dịch vụ"
+            description="Chưa có đơn dịch vụ hoặc đặt hộ nào khớp với bộ lọc hiện tại."
+            className="rounded-none border-0"
+          />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Mã đơn</TableHead>
+                <TableHead>Khách hàng</TableHead>
+                <TableHead>Dịch vụ / Máy chủ</TableHead>
+                <TableHead className="text-center">Nền tảng</TableHead>
+                <TableHead className="text-right">Tổng tiền</TableHead>
+                <TableHead className="text-center">Trạng thái</TableHead>
+                <TableHead>Ngày tạo</TableHead>
+                <TableHead className="text-right">Thao tác</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {orders.map((order) => (
+                <TableRow key={order._id}>
+                  <TableCell className="font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
+                    #{order._id.slice(-8).toUpperCase()}
+                  </TableCell>
+                  <TableCell>
+                    <p className="font-medium text-[#0F172A]">
+                      {order.userId?.fullName || order.userId?.username || "Khách hàng"}
+                    </p>
+                    <p className="text-xs text-[#64748B]">{order.userId?.email}</p>
+                  </TableCell>
+                  <TableCell>
+                    <p className="font-medium text-[#0F172A]">{order.serviceType}</p>
+                    <p className="text-xs text-[#64748B]">{order.serverName}</p>
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <Badge variant="outline" className="capitalize">
+                      {order.platform}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right font-mono font-semibold tabular-nums text-[#0F172A] whitespace-nowrap">
+                    {order.totalPrice.toLocaleString("vi-VN")}đ
+                  </TableCell>
+                  <TableCell className="text-center">
+                    {renderStatusBadge(order.status)}
+                  </TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums text-[#64748B] whitespace-nowrap">
+                    {new Date(order.createdAt).toLocaleDateString("vi-VN")}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="inline-flex items-center justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => handleViewDetail(order)}
+                        title="Xem chi tiết & Gửi email"
+                      >
+                        <Eye className="size-3.5" strokeWidth={1.75} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => handleOpenUpdateModal(order)}
+                        title="Cập nhật trạng thái"
+                        className="text-[#059669] hover:bg-[#ECFDF5] hover:text-[#059669]"
+                      >
+                        <Pencil className="size-3.5" strokeWidth={1.75} />
+                      </Button>
+                      {ROLE_POLICIES[user?.role as Role]?.actions?.deleteServiceOrder && (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => setDeleteTarget(order)}
+                          title="Xóa đơn"
+                          className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                        >
+                          <Trash2 className="size-3.5" strokeWidth={1.75} />
+                        </Button>
+                      )}
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
 
-      {/* Pagination */}
-      {!loading && totalItems > 0 && (
-        <div className="bg-white dark:bg-slate-900 rounded-lg p-4 border border-gray-200 dark:border-slate-700">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-2">
-              <label className="text-sm text-gray-600 dark:text-gray-400">Hiển thị:</label>
+        {!loading && totalItems > 0 && (
+          <div className="flex flex-col items-center justify-between gap-3 border-t border-[#E2E8F0] px-4 py-3 sm:flex-row">
+            <div className="flex items-center gap-2 text-xs text-[#64748B]">
+              <span>Hiển thị</span>
               <select
                 value={itemsPerPage}
                 onChange={(e) => {
                   setItemsPerPage(Number(e.target.value));
                   setCurrentPage(1);
                 }}
-                className="px-3 py-1 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm"
+                className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2 font-mono text-xs tabular-nums text-[#0F172A]"
               >
                 <option value={10}>10</option>
                 <option value={20}>20</option>
                 <option value={50}>50</option>
                 <option value={100}>100</option>
               </select>
+              <span>mục / trang</span>
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={currentPage === 1}
-                className="px-3 py-1 border border-gray-300 dark:border-slate-600 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 text-sm"
               >
                 Trước
-              </button>
-              <span className="text-sm text-gray-600 dark:text-gray-400">
-                Trang {currentPage} / {totalPages}
+              </Button>
+              <span className="px-2 font-mono text-xs tabular-nums text-[#475569]">
+                Trang <strong className="text-[#0F172A]">{currentPage}</strong> /{" "}
+                {totalPages}
               </span>
-              <button
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={currentPage === totalPages}
-                className="px-3 py-1 border border-gray-300 dark:border-slate-600 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 text-sm"
               >
                 Sau
-              </button>
+              </Button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* Detail Modal */}
-      {isDetailModalOpen && selectedOrder && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-xl p-6 max-w-3xl w-full max-h-[90vh] overflow-y-auto">
-            <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">Chi tiết đơn hàng</h2>
-            
-            <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-4">
+      {/* Order Detail & Support Email Dialog */}
+      <Dialog
+        open={isDetailModalOpen && !!selectedOrder}
+        onOpenChange={(open) => {
+          if (!open) {
+            setIsDetailModalOpen(false);
+            setIsManualMailOpen(false);
+          }
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Chi tiết đơn dịch vụ</DialogTitle>
+            <DialogDescription className="font-mono">
+              #{selectedOrder?._id}
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedOrder && (
+            <div className="space-y-4 text-xs">
+              <div className="grid grid-cols-2 gap-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 sm:grid-cols-3">
                 <div>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">Order ID</p>
-                  <p className="font-mono text-sm text-gray-900 dark:text-white">{selectedOrder._id}</p>
+                  <span className="text-[#64748B]">Trạng thái</span>
+                  <div className="mt-1">{renderStatusBadge(selectedOrder.status)}</div>
                 </div>
                 <div>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">Trạng thái</p>
-                  {getStatusBadge(selectedOrder.status)}
+                  <span className="text-[#64748B]">Khách hàng</span>
+                  <p className="mt-1 font-medium text-[#0F172A] break-all">
+                    {selectedOrder.userId?.email}
+                  </p>
                 </div>
                 <div>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">Khách hàng</p>
-                  <p className="text-sm text-gray-900 dark:text-white">{selectedOrder.userId.email}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">Dịch vụ</p>
-                  <p className="text-sm text-gray-900 dark:text-white">{selectedOrder.serviceType}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">Platform</p>
-                  <span className={`px-2 py-1 rounded text-xs ${getPlatformColor(selectedOrder.platform)}`}>
-                    {selectedOrder.platform}
-                  </span>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">Server</p>
-                  <p className="text-sm text-gray-900 dark:text-white">{selectedOrder.serverName}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">Thời gian ước tính</p>
-                  <p className="text-sm text-gray-900 dark:text-white">{selectedOrder.estimatedTime}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500 dark:text-gray-400">Tổng giá</p>
-                  <p className="text-lg font-bold text-gray-900 dark:text-white">
+                  <span className="text-[#64748B]">Tổng thanh toán</span>
+                  <p className="mt-1 font-mono text-sm font-bold tabular-nums text-[#059669]">
                     {selectedOrder.totalPrice.toLocaleString("vi-VN")}đ
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[#64748B]">Loại dịch vụ</span>
+                  <p className="mt-1 font-medium text-[#0F172A]">
+                    {selectedOrder.serviceType}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[#64748B]">Nền tảng / Server</span>
+                  <p className="mt-1 font-medium capitalize text-[#0F172A]">
+                    {selectedOrder.platform} • {selectedOrder.serverName}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-[#64748B]">Thời gian dự kiến</span>
+                  <p className="mt-1 font-medium text-[#0F172A]">
+                    {selectedOrder.estimatedTime}
                   </p>
                 </div>
               </div>
 
-              {/* Product Links */}
               <div>
-                <p className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Links sản phẩm:</p>
+                <p className="mb-1.5 font-semibold text-[#0F172A]">
+                  Danh sách liên kết mục tiêu ({selectedOrder.productLinks.length})
+                </p>
                 <div className="space-y-2">
                   {selectedOrder.productLinks.map((link, idx) => (
-                    <div key={idx} className="p-3 bg-gray-50 dark:bg-slate-800 rounded">
-                      <p className="text-sm text-gray-900 dark:text-white break-all">{link.url}</p>
-                      <p className="text-xs text-gray-500 dark:text-gray-400">Số lượng: {link.quantity}</p>
+                    <div
+                      key={idx}
+                      className="flex items-center justify-between gap-3 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2"
+                    >
+                      <span className="font-mono text-xs text-[#0F172A] break-all">
+                        {link.url}
+                      </span>
+                      <Badge variant="secondary" className="font-mono tabular-nums">
+                        SL: {link.quantity}
+                      </Badge>
                     </div>
                   ))}
                 </div>
               </div>
 
-              {/* Shipping Info */}
               {selectedOrder.shippingInfo && (
-                <div>
-                  <p className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Thông tin giao hàng:</p>
-                  <div className="p-3 bg-gray-50 dark:bg-slate-800 rounded space-y-1">
-                    <p className="text-sm text-gray-900 dark:text-white">
-                      <span className="font-medium">Họ tên:</span> {selectedOrder.shippingInfo.fullName}
-                    </p>
-                    <p className="text-sm text-gray-900 dark:text-white">
-                      <span className="font-medium">SĐT:</span> {selectedOrder.shippingInfo.phoneNumber}
-                    </p>
-                    <p className="text-sm text-gray-900 dark:text-white">
-                      <span className="font-medium">Địa chỉ:</span> {selectedOrder.shippingInfo.address}, {selectedOrder.shippingInfo.ward}, {selectedOrder.shippingInfo.district}, {selectedOrder.shippingInfo.province}
-                    </p>
-                  </div>
+                <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-1">
+                  <p className="font-semibold text-[#0F172A]">Thông tin nhận hàng:</p>
+                  <p className="text-[#475569]">
+                    <strong>Người nhận:</strong> {selectedOrder.shippingInfo.fullName} —{" "}
+                    <span className="font-mono tabular-nums">
+                      {selectedOrder.shippingInfo.phoneNumber}
+                    </span>
+                  </p>
+                  <p className="text-[#475569]">
+                    <strong>Địa chỉ:</strong>{" "}
+                    {[
+                      selectedOrder.shippingInfo.address,
+                      selectedOrder.shippingInfo.ward,
+                      selectedOrder.shippingInfo.district,
+                      selectedOrder.shippingInfo.province,
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                  </p>
                 </div>
               )}
 
               {selectedOrder.note && (
-                <div>
-                  <p className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-2">Ghi chú:</p>
-                  <p className="text-sm text-gray-900 dark:text-white p-3 bg-gray-50 dark:bg-slate-800 rounded">
-                    {selectedOrder.note}
-                  </p>
+                <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3">
+                  <span className="font-semibold text-[#0F172A]">Ghi chú khách hàng: </span>
+                  <span className="text-[#475569]">{selectedOrder.note}</span>
                 </div>
               )}
 
               {selectedOrder.failureReason && (
-                <div>
-                  <p className="text-sm font-semibold text-red-600 dark:text-red-400 mb-2">Lý do thất bại:</p>
-                  <p className="text-sm text-red-700 dark:text-red-300 p-3 bg-red-50 dark:bg-red-900/20 rounded">
-                    {selectedOrder.failureReason}
-                  </p>
+                <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3 text-[#DC2626]">
+                  <strong>Lý do thất bại: </strong>
+                  {selectedOrder.failureReason}
                 </div>
               )}
-            </div>
 
-            {/* Manual Email Support Form */}
-            {isManualMailOpen ? (
-              <div className="mt-6 border-t border-gray-100 dark:border-slate-800 pt-4 space-y-4 animate-in fade-in duration-200">
-                <h4 className="text-sm font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                  📧 Soạn Email Hỗ Trợ Khách Hàng
-                </h4>
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
-                      Tiêu đề email
-                    </label>
-                    <input
-                      type="text"
-                      value={mailSubject}
-                      onChange={(e) => setMailSubject(e.target.value)}
-                      placeholder="Ví dụ: Yêu cầu cập nhật link công khai..."
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm text-gray-900 dark:text-gray-100"
-                    />
+              {/* Manual Email Composer */}
+              <div className="border-t border-[#E2E8F0] pt-3.5">
+                {isManualMailOpen ? (
+                  <div className="space-y-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+                    <div className="flex items-center gap-2 font-semibold text-[#0F172A]">
+                      <Mail className="size-4 text-[#059669]" strokeWidth={1.75} />
+                      <span>Gửi email hỗ trợ trực tiếp cho khách</span>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#475569]">
+                        Tiêu đề email
+                      </label>
+                      <Input
+                        type="text"
+                        value={mailSubject}
+                        onChange={(e) => setMailSubject(e.target.value)}
+                        placeholder="VD: Yêu cầu mở công khai bài viết để chạy dịch vụ..."
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-medium text-[#475569]">
+                        Nội dung tin nhắn
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={mailMessage}
+                        onChange={(e) => setMailMessage(e.target.value)}
+                        placeholder="Nhập hướng dẫn gửi khách hàng..."
+                        className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#059669]"
+                      />
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          setIsManualMailOpen(false);
+                          setMailSubject("");
+                          setMailMessage("");
+                        }}
+                      >
+                        Hủy
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        loading={sendingMail}
+                        onClick={handleSendManualEmail}
+                      >
+                        Gửi email ngay
+                      </Button>
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
-                      Nội dung tin nhắn
-                    </label>
-                    <textarea
-                      value={mailMessage}
-                      onChange={(e) => setMailMessage(e.target.value)}
-                      placeholder="Nhập nội dung tin nhắn gửi khách..."
-                      rows={4}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm text-gray-900 dark:text-gray-100"
-                    />
+                ) : (
+                  <div className="flex justify-between gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setMailSubject(
+                          `Hỗ trợ đơn hàng dịch vụ #${selectedOrder._id
+                            .slice(-6)
+                            .toUpperCase()}`
+                        );
+                        setIsManualMailOpen(true);
+                      }}
+                    >
+                      <Mail className="size-4" strokeWidth={1.75} />
+                      Gửi email hỗ trợ khách
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => setIsDetailModalOpen(false)}
+                    >
+                      Đóng
+                    </Button>
                   </div>
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={handleSendManualEmail}
-                    disabled={sendingMail}
-                    className="flex-1 px-3 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 font-medium text-sm flex items-center justify-center gap-1"
-                  >
-                    {sendingMail ? "Đang gửi..." : "Gửi thư ngay"}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setIsManualMailOpen(false);
-                      setMailSubject("");
-                      setMailMessage("");
-                    }}
-                    className="px-3 py-2 bg-gray-300 dark:bg-slate-700 text-gray-900 dark:text-white rounded-lg font-medium text-sm"
-                  >
-                    Hủy
-                  </button>
-                </div>
+                )}
               </div>
-            ) : (
-              <button
-                onClick={() => {
-                  setMailSubject(`Hỗ trợ đơn hàng dịch vụ #${selectedOrder._id.slice(-6).toUpperCase()}`);
-                  setIsManualMailOpen(true);
-                }}
-                className="mt-6 w-full px-4 py-2 bg-indigo-600 text-white rounded-lg font-medium hover:bg-indigo-700 transition-colors flex items-center justify-center gap-1.5"
-              >
-                📧 Gửi Email Hỗ Trợ Khách Hàng
-              </button>
-            )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
-            <button
-              onClick={() => {
-                setIsDetailModalOpen(false);
-                setIsManualMailOpen(false);
-              }}
-              className="mt-2 w-full px-4 py-2 bg-gray-300 dark:bg-slate-700 text-gray-900 dark:text-white rounded-lg font-medium hover:bg-gray-400 dark:hover:bg-slate-600 transition-colors"
-            >
-              Đóng
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Update Status Dialog */}
+      <Dialog
+        open={isUpdateModalOpen && !!selectedOrder}
+        onOpenChange={(open) => !open && setIsUpdateModalOpen(false)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Cập nhật trạng thái đơn dịch vụ</DialogTitle>
+            <DialogDescription className="font-mono">
+              Đơn #{selectedOrder?._id.slice(-8).toUpperCase()}
+            </DialogDescription>
+          </DialogHeader>
 
-      {/* Update Modal */}
-      {isUpdateModalOpen && selectedOrder && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-xl p-6 max-w-md w-full">
-            <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">Cập nhật trạng thái</h2>
-            
-            <div className="space-y-4">
+          {selectedOrder && (
+            <div className="space-y-3.5">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Trạng thái
+                <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                  Trạng thái mới
                 </label>
                 <select
                   value={updateStatus}
                   onChange={(e) => setUpdateStatus(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100"
+                  className="flex h-9 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#059669]"
                 >
-                  {statuses.filter(s => {
-                    if (s.value === 'refunded') {
-                      return ROLE_POLICIES[user?.role as Role]?.actions?.refundServiceOrder;
-                    }
-                    return true;
-                  }).map(s => (
-                    <option key={s.value} value={s.value}>{s.label}</option>
-                  ))}
+                  {statuses
+                    .filter((s) => {
+                      if (s.value === "refunded") {
+                        return ROLE_POLICIES[user?.role as Role]?.actions
+                          ?.refundServiceOrder;
+                      }
+                      return true;
+                    })
+                    .map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
                 </select>
               </div>
 
               {updateStatus === "failed" && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  <label className="mb-1.5 block text-xs font-medium text-[#475569]">
                     Lý do thất bại
                   </label>
                   <textarea
+                    rows={3}
                     value={failureReason}
                     onChange={(e) => setFailureReason(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100"
-                    rows={3}
+                    placeholder="Ghi rõ lý do để khách hàng nắm thông tin..."
+                    className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#059669]"
                   />
                 </div>
               )}
 
               {updateStatus === "refunded" && (
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                    Số tiền hoàn (đ)
+                  <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                    Số tiền hoàn lại ví (VNĐ)
                   </label>
-                  <input
+                  <Input
                     type="number"
+                    max={selectedOrder.totalPrice}
                     value={refundAmount}
                     onChange={(e) => setRefundAmount(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100"
-                    max={selectedOrder.totalPrice}
                   />
                 </div>
               )}
 
-              {/* Email Notification Option */}
-              <div className="pt-2 border-t border-gray-100 dark:border-slate-800 space-y-3">
-                <label className="flex items-center gap-2 cursor-pointer">
+              <div className="space-y-2.5 border-t border-[#E2E8F0] pt-3">
+                <label className="inline-flex cursor-pointer items-center gap-2 select-none">
                   <input
                     type="checkbox"
                     checked={sendEmail}
                     onChange={(e) => setSendEmail(e.target.checked)}
-                    className="w-4 h-4 text-blue-600 border-gray-300 rounded focus:ring-blue-500"
+                    className="size-4 rounded border-[#CBD5E1] text-[#059669] focus:ring-[#059669]"
                   />
-                  <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                    Gửi email thông báo cho khách
+                  <span className="text-xs font-medium text-[#0F172A]">
+                    Gửi email thông báo trạng thái cho khách hàng
                   </span>
                 </label>
 
                 {sendEmail && (
-                  <div className="animate-in fade-in slide-in-from-top-1 duration-200">
-                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">
-                      Tin nhắn kèm theo (tùy chọn)
+                  <div>
+                    <label className="mb-1 block text-xs text-[#64748B]">
+                      Lời nhắn đính kèm (tùy chọn)
                     </label>
                     <textarea
+                      rows={2}
                       value={customMessage}
                       onChange={(e) => setCustomMessage(e.target.value)}
-                      placeholder="Ví dụ: Link bị lỗi/Chất lượng sub không đủ nên hoàn trả một phần..."
-                      className="w-full px-3 py-1.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-sm text-gray-900 dark:text-gray-100"
-                      rows={2}
+                      placeholder="VD: Link đặt chế độ riêng tư nên hệ thống đã hoàn tiền..."
+                      className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0F172A] outline-none focus:border-[#059669]"
                     />
                   </div>
                 )}
               </div>
             </div>
+          )}
 
-            <div className="flex gap-2 mt-6">
-              <button
-                onClick={handleUpdateOrder}
-                className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium"
-              >
-                Cập nhật
-              </button>
-              <button
-                onClick={() => setIsUpdateModalOpen(false)}
-                className="flex-1 px-4 py-2 bg-gray-300 dark:bg-slate-700 text-gray-900 dark:text-white rounded-lg font-medium"
-              >
-                Hủy
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          <DialogFooter className="pt-2">
+            <Button
+              variant="outline"
+              onClick={() => setIsUpdateModalOpen(false)}
+            >
+              Hủy
+            </Button>
+            <Button onClick={handleRequestUpdateOrder}>Tiếp tục xác nhận</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirm Status Change (with Auto-Refund Warning) */}
+      <ConfirmDialog
+        open={confirmUpdateOpen}
+        onOpenChange={setConfirmUpdateOpen}
+        title="Xác nhận cập nhật đơn dịch vụ?"
+        description={getUpdateConfirmDescription()}
+        confirmText="Xác nhận cập nhật"
+        variant={
+          updateStatus === "failed" || updateStatus === "cancelled"
+            ? "destructive"
+            : "default"
+        }
+        loading={updatingOrder}
+        onConfirm={handleConfirmUpdateOrder}
+      />
+
+      {/* Confirm Delete Order */}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Xóa đơn dịch vụ?"
+        description={
+          deleteTarget
+            ? `Xóa vĩnh viễn đơn dịch vụ #${deleteTarget._id.slice(-8).toUpperCase()} khỏi hệ thống.`
+            : undefined
+        }
+        confirmText="Xóa đơn"
+        variant="destructive"
+        loading={deleting}
+        onConfirm={handleConfirmDeleteOrder}
+      />
     </div>
   );
 }

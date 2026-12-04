@@ -1,8 +1,12 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { Save } from "lucide-react";
 import { toast } from "sonner";
-import { APP_NAME } from '@/constants/app';
+import { APP_NAME } from "@/constants/app";
+import { Button } from "@/app/components/ui/button";
+import { Input } from "@/app/components/ui/input";
+import { Skeleton } from "@/app/components/ui/skeleton";
 
 interface SettingsData {
   platformName: string;
@@ -48,19 +52,16 @@ export function SettingsPage() {
   const fetchSettings = async () => {
     try {
       setLoading(true);
-      const response = await fetch('/api/admin/settings');
+      const response = await fetch("/api/admin/settings");
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to fetch settings');
+        throw new Error(data.error || "Không thể tải cấu hình hệ thống");
       }
 
       setSettings(data.data);
     } catch (error: any) {
-      console.error('Error fetching settings:', error);
-      toast.error("Lỗi", {
-        description: "Không thể tải cấu hình hệ thống",
-      });
+      toast.error(error.message || "Không thể tải cấu hình hệ thống");
     } finally {
       setLoading(false);
     }
@@ -71,25 +72,22 @@ export function SettingsPage() {
 
     try {
       setSaving(true);
-      const response = await fetch('/api/admin/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+      const response = await fetch("/api/admin/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(settings),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to save settings');
+        throw new Error(data.error || "Không thể lưu cấu hình");
       }
 
-      toast.success("Đã lưu cấu hình thành công!");
-      setSettings(data.data); // Update with server response
+      toast.success("Đã lưu cấu hình hệ thống thành công");
+      setSettings(data.data);
     } catch (error: any) {
-      console.error('Error saving settings:', error);
-      toast.error("Lỗi", {
-        description: error.message || "Không thể lưu cấu hình",
-      });
+      toast.error(error.message || "Không thể lưu cấu hình");
     } finally {
       setSaving(false);
     }
@@ -97,139 +95,155 @@ export function SettingsPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+      <div className="max-w-3xl space-y-4">
+        <Skeleton className="h-52 w-full rounded-xl" />
+        <Skeleton className="h-56 w-full rounded-xl" />
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <form onSubmit={handleSave} className="space-y-6">
-        {/* Platform Information */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 p-6">
-          <h3 className="text-gray-900 dark:text-white mb-4 pb-4 border-b border-gray-200 dark:border-slate-700">
-            Thông tin nền tảng
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Tên nền tảng
-              </label>
-              <input
-                type="text"
-                value={settings.platformName}
-                onChange={(e) => setSettings({ ...settings, platformName: e.target.value })}
-                className="w-full px-4 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Email hỗ trợ
-              </label>
-              <input
-                type="email"
-                value={settings.platformEmail}
-                onChange={(e) => setSettings({ ...settings, platformEmail: e.target.value })}
-                className="w-full px-4 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Số điện thoại hỗ trợ
-              </label>
-              <input
-                type="tel"
-                value={settings.platformPhone}
-                onChange={(e) => setSettings({ ...settings, platformPhone: e.target.value })}
-                className="w-full px-4 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
+    <form onSubmit={handleSave} className="max-w-3xl space-y-5">
+      {/* Platform Information */}
+      <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-4">
+        <div className="border-b border-[#E2E8F0] pb-3">
+          <h2 className="text-sm font-semibold text-[#0F172A]">
+            Thông tin thương hiệu & Liên hệ hỗ trợ
+          </h2>
+          <p className="text-xs text-[#64748B]">
+            Hiển thị tại chân trang, trang liên hệ và email thông báo hệ thống
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+              Tên nền tảng
+            </label>
+            <Input
+              type="text"
+              value={settings.platformName}
+              onChange={(e) =>
+                setSettings({ ...settings, platformName: e.target.value })
+              }
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+              Email hỗ trợ khách hàng
+            </label>
+            <Input
+              type="email"
+              value={settings.platformEmail}
+              onChange={(e) =>
+                setSettings({ ...settings, platformEmail: e.target.value })
+              }
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+              Hotline / Zalo hỗ trợ
+            </label>
+            <Input
+              type="tel"
+              value={settings.platformPhone}
+              onChange={(e) =>
+                setSettings({ ...settings, platformPhone: e.target.value })
+              }
+              className="font-mono tabular-nums"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Deposit Settings */}
+      <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-4">
+        <div className="border-b border-[#E2E8F0] pb-3">
+          <h2 className="text-sm font-semibold text-[#0F172A]">
+            Hạn mức & Cổng nạp tiền
+          </h2>
+          <p className="text-xs text-[#64748B]">
+            Kiểm soát biên độ số tiền nạp và bật/tắt luồng nạp tự động hoặc thủ công
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+              Số tiền nạp tối thiểu (VNĐ)
+            </label>
+            <Input
+              type="number"
+              value={settings.minDeposit}
+              onChange={(e) =>
+                setSettings({ ...settings, minDeposit: e.target.value })
+              }
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+              Số tiền nạp tối đa (VNĐ)
+            </label>
+            <Input
+              type="number"
+              value={settings.maxDeposit}
+              onChange={(e) =>
+                setSettings({ ...settings, maxDeposit: e.target.value })
+              }
+            />
           </div>
         </div>
 
-        {/* Deposit Settings */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 p-6">
-          <h3 className="text-gray-900 dark:text-white mb-4 pb-4 border-b border-gray-200 dark:border-slate-700">
-            Cài đặt nạp tiền
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="grid grid-cols-1 gap-3 border-t border-[#E2E8F0] pt-4 sm:grid-cols-2">
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 select-none">
+            <input
+              type="checkbox"
+              checked={settings.enableAutoDeposit}
+              onChange={(e) =>
+                setSettings({ ...settings, enableAutoDeposit: e.target.checked })
+              }
+              className="mt-0.5 size-4 rounded border-[#CBD5E1] text-[#059669]"
+            />
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Số tiền nạp tối thiểu (VNĐ)
-              </label>
-              <input
-                type="number"
-                value={settings.minDeposit}
-                onChange={(e) => setSettings({ ...settings, minDeposit: e.target.value })}
-                className="w-full px-4 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+              <p className="text-xs font-semibold text-[#0F172A]">
+                Nạp QR tự động (PayOS)
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#64748B]">
+                Khớp lệnh và cộng số dư tức thì qua Webhook ngân hàng
+              </p>
             </div>
+          </label>
+
+          <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 select-none">
+            <input
+              type="checkbox"
+              checked={settings.enableManualDeposit}
+              onChange={(e) =>
+                setSettings({
+                  ...settings,
+                  enableManualDeposit: e.target.checked,
+                })
+              }
+              className="mt-0.5 size-4 rounded border-[#CBD5E1] text-[#059669]"
+            />
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                Số tiền nạp tối đa (VNĐ)
-              </label>
-              <input
-                type="number"
-                value={settings.maxDeposit}
-                onChange={(e) => setSettings({ ...settings, maxDeposit: e.target.value })}
-                className="w-full px-4 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+              <p className="text-xs font-semibold text-[#0F172A]">
+                Chuyển khoản thủ công (VietQR)
+              </p>
+              <p className="mt-0.5 text-[11px] text-[#64748B]">
+                Dự phòng khi bảo trì cổng tự động, Admin duyệt tay tại Giao dịch nạp
+              </p>
             </div>
-          </div>
-          
-          <div className="mt-6 border-t border-gray-200 dark:border-slate-700 pt-4">
-            <h4 className="text-sm font-medium text-gray-700 dark:text-gray-300 mb-4">Trạng thái các cổng nạp</h4>
-            <div className="flex flex-col space-y-4 md:flex-row md:space-y-0 md:space-x-8">
-              <label className="flex items-center space-x-3 cursor-pointer">
-                <div className="relative">
-                  <input
-                    type="checkbox"
-                    className="sr-only"
-                    checked={settings.enableAutoDeposit}
-                    onChange={(e) => setSettings({ ...settings, enableAutoDeposit: e.target.checked })}
-                  />
-                  <div className={`block w-10 h-6 rounded-full transition-colors ${settings.enableAutoDeposit ? 'bg-blue-500' : 'bg-gray-300 dark:bg-slate-600'}`}></div>
-                  <div className={`absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform ${settings.enableAutoDeposit ? 'transform translate-x-4' : ''}`}></div>
-                </div>
-                <span className="text-gray-900 dark:text-gray-100 font-medium">Bật nạp tự động (PayOS)</span>
-              </label>
-
-              <label className="flex items-center space-x-3 cursor-pointer">
-                <div className="relative">
-                  <input
-                    type="checkbox"
-                    className="sr-only"
-                    checked={settings.enableManualDeposit}
-                    onChange={(e) => setSettings({ ...settings, enableManualDeposit: e.target.checked })}
-                  />
-                  <div className={`block w-10 h-6 rounded-full transition-colors ${settings.enableManualDeposit ? 'bg-blue-500' : 'bg-gray-300 dark:bg-slate-600'}`}></div>
-                  <div className={`absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform ${settings.enableManualDeposit ? 'transform translate-x-4' : ''}`}></div>
-                </div>
-                <span className="text-gray-900 dark:text-gray-100 font-medium">Bật nạp thủ công</span>
-              </label>
-            </div>
-          </div>
+          </label>
         </div>
+      </div>
 
-        {/* Save Button */}
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-8 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:shadow-lg transition-all font-medium disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
-          >
-            {saving ? (
-              <>
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
-                Đang lưu...
-              </>
-            ) : (
-              'Lưu thay đổi'
-            )}
-          </button>
-        </div>
-      </form>
-    </div>
+      <div className="flex justify-end">
+        <Button type="submit" loading={saving}>
+          <Save className="size-4" strokeWidth={1.75} />
+          Lưu thay đổi cấu hình
+        </Button>
+      </div>
+    </form>
   );
 }

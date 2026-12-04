@@ -1,9 +1,19 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { XMarkIcon, WalletIcon } from "@heroicons/react/24/outline";
+import { Wallet } from "lucide-react";
 import { AdminUser } from "../types";
 import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/app/components/ui/dialog";
+import { Button } from "@/app/components/ui/button";
+import { Input } from "@/app/components/ui/input";
 
 interface UserModalProps {
   isOpen: boolean;
@@ -25,7 +35,6 @@ export function UserModal({ isOpen, onClose, user, onSuccess }: UserModalProps) 
     lastLogin: "",
   });
 
-  // Manual wallet adjustment state (only when editing existing user)
   const [balanceAction, setBalanceAction] = useState<"none" | "add" | "subtract">("none");
   const [balanceAmount, setBalanceAmount] = useState<string>("");
   const [balanceNote, setBalanceNote] = useState<string>("");
@@ -137,145 +146,127 @@ export function UserModal({ isOpen, onClose, user, onSuccess }: UserModalProps) 
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-        onClick={onClose}
-      />
-
-      <div className="relative bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-slate-700 w-full max-w-lg max-h-[90vh] flex flex-col">
-        {/* Header */}
-        <div className="flex items-center justify-between p-5 border-b border-gray-200 dark:border-slate-700 shrink-0">
-          <div>
-            <h3 className="text-lg font-bold text-gray-900 dark:text-white">
-              {user ? "Chỉnh sửa người dùng" : "Thêm người dùng mới"}
-            </h3>
-            {user && (
-              <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                Số dư hiện tại:{" "}
-                <span className="font-semibold text-blue-600 dark:text-blue-400">
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            {user ? "Chỉnh sửa người dùng" : "Thêm người dùng mới"}
+          </DialogTitle>
+          <DialogDescription>
+            {user ? (
+              <>
+                Số dư ví hiện tại:{" "}
+                <span className="font-mono font-semibold tabular-nums text-[#059669]">
                   {(user.balance || 0).toLocaleString("vi-VN")}đ
                 </span>
-              </p>
+              </>
+            ) : (
+              "Tạo tài khoản khách hàng hoặc nhân sự vận hành mới"
             )}
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
-          >
-            <XMarkIcon className="w-5 h-5 text-gray-500" />
-          </button>
-        </div>
+          </DialogDescription>
+        </DialogHeader>
 
-        {/* Scrollable Form */}
-        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto flex-1">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Full Name */}
+        <form onSubmit={handleSubmit} className="space-y-3.5">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                Họ và tên <span className="text-red-500">*</span>
+              <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                Họ và tên <span className="text-[#DC2626]">*</span>
               </label>
-              <input
+              <Input
                 type="text"
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="Nguyễn Văn A"
                 required
               />
             </div>
 
-            {/* Phone */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                Số điện thoại {!user && <span className="text-red-500">*</span>}
+              <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                Số điện thoại {!user && <span className="text-[#DC2626]">*</span>}
               </label>
-              <input
+              <Input
                 type="tel"
                 value={formData.phone}
                 onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 placeholder="0987654321"
+                className="font-mono tabular-nums"
                 required={!user}
               />
             </div>
           </div>
 
-          {/* Email */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-              Email <span className="text-red-500">*</span>
+            <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+              Email <span className="text-[#DC2626]">*</span>
             </label>
-            <input
+            <Input
               type="email"
               value={formData.email}
               onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-              className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               placeholder="email@example.com"
               required
             />
           </div>
 
-          {/* Password */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-              Mật khẩu {!user && <span className="text-red-500">*</span>}
+            <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+              Mật khẩu {!user && <span className="text-[#DC2626]">*</span>}
             </label>
-            <input
+            <Input
               type="password"
               value={formData.password}
               onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-              className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              placeholder={user ? "Để trống nếu giữ nguyên mật khẩu cũ" : "Tối thiểu 6 ký tự"}
+              placeholder={
+                user ? "Để trống nếu giữ nguyên mật khẩu cũ" : "Tối thiểu 6 ký tự"
+              }
               minLength={user ? undefined : 6}
               required={!user}
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Role */}
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                Vai trò <span className="text-red-500">*</span>
+              <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                Vai trò <span className="text-[#DC2626]">*</span>
               </label>
               <select
                 value={formData.role}
-                onChange={(e) => setFormData({ ...formData, role: e.target.value as any })}
-                className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                onChange={(e) =>
+                  setFormData({ ...formData, role: e.target.value as any })
+                }
+                className="flex h-9 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#059669] focus:ring-2 focus:ring-[#059669]/20"
               >
-                <option value="customer">Khách hàng (Customer)</option>
-                <option value="staff">Nhân viên (Staff)</option>
-                <option value="admin">Quản trị viên (Admin)</option>
+                <option value="customer">Khách hàng</option>
+                <option value="staff">Nhân viên</option>
+                <option value="admin">Quản trị viên</option>
               </select>
             </div>
 
-            {/* Status */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-                Trạng thái <span className="text-red-500">*</span>
+              <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                Trạng thái <span className="text-[#DC2626]">*</span>
               </label>
               <select
                 value={formData.status}
-                onChange={(e) => setFormData({ ...formData, status: e.target.value as any })}
-                className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                onChange={(e) =>
+                  setFormData({ ...formData, status: e.target.value as any })
+                }
+                className="flex h-9 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#059669] focus:ring-2 focus:ring-[#059669]/20"
               >
                 <option value="active">Đang hoạt động</option>
-                <option value="blocked">Đã khóa (Blocked)</option>
+                <option value="blocked">Đã khóa</option>
                 <option value="pending">Chờ kích hoạt</option>
               </select>
             </div>
           </div>
 
-          {/* Bonus Percentage */}
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
-              Khuyến mãi nạp tiền (%) <span className="text-gray-400 text-xs">(0 - 100%)</span>
+            <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+              Khuyến mãi nạp riêng (%) <span className="text-[#94A3B8]">(0 - 100%)</span>
             </label>
-            <input
+            <Input
               type="number"
               min="0"
               max="100"
@@ -283,24 +274,25 @@ export function UserModal({ isOpen, onClose, user, onSuccess }: UserModalProps) 
               onChange={(e) =>
                 setFormData({
                   ...formData,
-                  bonusPercentage: Math.min(100, Math.max(0, parseInt(e.target.value, 10) || 0)),
+                  bonusPercentage: Math.min(
+                    100,
+                    Math.max(0, parseInt(e.target.value, 10) || 0)
+                  ),
                 })
               }
-              className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-green-500"
             />
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+            <p className="mt-1 text-[11px] text-[#64748B]">
               {formData.bonusPercentage === 0
                 ? "Áp dụng theo mức khuyến mãi chung của hệ thống"
-                : `Khách hàng nhận tối thiểu +${formData.bonusPercentage}% khi nạp tiền`}
+                : `Khách nhận tối thiểu +${formData.bonusPercentage}% khi nạp tiền`}
             </p>
           </div>
 
-          {/* Manual Wallet Balance Adjustment (Edit only) */}
           {user && (
-            <div className="p-4 rounded-xl bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/50 space-y-3">
+            <div className="space-y-3 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
               <div className="flex items-center gap-2">
-                <WalletIcon className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-                <span className="text-sm font-semibold text-gray-900 dark:text-white">
+                <Wallet className="size-4 text-[#059669]" strokeWidth={1.75} />
+                <span className="text-xs font-semibold text-[#0F172A]">
                   Điều chỉnh số dư ví thủ công
                 </span>
               </div>
@@ -309,10 +301,10 @@ export function UserModal({ isOpen, onClose, user, onSuccess }: UserModalProps) 
                 <button
                   type="button"
                   onClick={() => setBalanceAction("none")}
-                  className={`py-2 px-2 rounded-lg text-xs font-medium border transition-colors ${
+                  className={`h-8 rounded-lg border text-xs font-medium transition-colors ${
                     balanceAction === "none"
-                      ? "bg-gray-800 text-white border-gray-800 dark:bg-slate-200 dark:text-slate-900"
-                      : "bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-300 border-gray-300 dark:border-slate-600"
+                      ? "border-[#0F172A] bg-[#0F172A] text-white"
+                      : "border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F1F5F9]"
                   }`}
                 >
                   Không đổi
@@ -320,10 +312,10 @@ export function UserModal({ isOpen, onClose, user, onSuccess }: UserModalProps) 
                 <button
                   type="button"
                   onClick={() => setBalanceAction("add")}
-                  className={`py-2 px-2 rounded-lg text-xs font-medium border transition-colors ${
+                  className={`h-8 rounded-lg border text-xs font-medium transition-colors ${
                     balanceAction === "add"
-                      ? "bg-green-600 text-white border-green-600"
-                      : "bg-white dark:bg-slate-800 text-green-700 dark:text-green-400 border-green-300 dark:border-green-800"
+                      ? "border-[#059669] bg-[#059669] text-white"
+                      : "border-[#A7F3D0] bg-white text-[#059669] hover:bg-[#ECFDF5]"
                   }`}
                 >
                   + Cộng tiền
@@ -331,10 +323,10 @@ export function UserModal({ isOpen, onClose, user, onSuccess }: UserModalProps) 
                 <button
                   type="button"
                   onClick={() => setBalanceAction("subtract")}
-                  className={`py-2 px-2 rounded-lg text-xs font-medium border transition-colors ${
+                  className={`h-8 rounded-lg border text-xs font-medium transition-colors ${
                     balanceAction === "subtract"
-                      ? "bg-red-600 text-white border-red-600"
-                      : "bg-white dark:bg-slate-800 text-red-700 dark:text-red-400 border-red-300 dark:border-red-800"
+                      ? "border-[#DC2626] bg-[#DC2626] text-white"
+                      : "border-[#FECACA] bg-white text-[#DC2626] hover:bg-[#FEF2F2]"
                   }`}
                 >
                   - Trừ tiền
@@ -344,30 +336,28 @@ export function UserModal({ isOpen, onClose, user, onSuccess }: UserModalProps) 
               {balanceAction !== "none" && (
                 <div className="space-y-2.5 pt-1">
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
-                      Số tiền (VNĐ) <span className="text-red-500">*</span>
+                    <label className="mb-1 block text-xs font-medium text-[#475569]">
+                      Số tiền (VNĐ) <span className="text-[#DC2626]">*</span>
                     </label>
-                    <input
+                    <Input
                       type="number"
                       min="1"
                       step="1"
                       value={balanceAmount}
                       onChange={(e) => setBalanceAmount(e.target.value)}
                       placeholder="VD: 50000"
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                       required
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-gray-700 dark:text-gray-300 mb-1">
+                    <label className="mb-1 block text-xs font-medium text-[#475569]">
                       Lý do / Ghi chú sổ quỹ
                     </label>
-                    <input
+                    <Input
                       type="text"
                       value={balanceNote}
                       onChange={(e) => setBalanceNote(e.target.value)}
                       placeholder="VD: Hoàn tiền đơn lỗi / Cộng thưởng sự kiện..."
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
                   </div>
                 </div>
@@ -375,41 +365,35 @@ export function UserModal({ isOpen, onClose, user, onSuccess }: UserModalProps) 
             </div>
           )}
 
-          {/* Last Login (read-only) */}
           {user && (
             <div>
-              <label className="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">
+              <label className="mb-1 block text-xs font-medium text-[#64748B]">
                 Lần đăng nhập gần nhất
               </label>
-              <input
+              <Input
                 type="text"
                 value={formData.lastLogin}
                 disabled
-                className="w-full px-3.5 py-2 border border-gray-200 dark:border-slate-700 rounded-lg bg-gray-100 dark:bg-slate-800/70 text-gray-500 dark:text-gray-400 text-sm"
+                className="font-mono text-xs tabular-nums"
               />
             </div>
           )}
 
-          {/* Buttons */}
-          <div className="flex gap-3 pt-3 border-t border-gray-200 dark:border-slate-700">
-            <button
+          <DialogFooter className="pt-2">
+            <Button
               type="button"
+              variant="outline"
               onClick={onClose}
               disabled={submitting}
-              className="flex-1 px-4 py-2.5 bg-gray-200 dark:bg-slate-700 text-gray-700 dark:text-gray-300 rounded-lg hover:bg-gray-300 dark:hover:bg-slate-600 transition-colors font-medium text-sm"
             >
               Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="flex-1 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-lg hover:shadow-lg transition-all font-medium text-sm disabled:opacity-60"
-            >
-              {submitting ? "Đang lưu..." : user ? "Lưu thay đổi" : "Thêm người dùng"}
-            </button>
-          </div>
+            </Button>
+            <Button type="submit" loading={submitting}>
+              {user ? "Lưu thay đổi" : "Thêm người dùng"}
+            </Button>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

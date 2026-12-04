@@ -1,115 +1,111 @@
 "use client";
 
-import { BookOpenIcon, KeyIcon, CreditCardIcon, CommandLineIcon, BellIcon, ArrowPathIcon } from "@heroicons/react/24/outline";
+import { KeyRound, Globe, CreditCard, Bell, ShieldCheck } from "lucide-react";
+import { APP_NAME } from "@/constants/app";
 
 export function DocsPage() {
+  const sections = [
+    {
+      icon: KeyRound,
+      title: "1. Quản lý Sản phẩm & Nạp kho tài khoản",
+      intro: "Quy trình chuẩn khi mở bán một mặt hàng tài khoản số mới:",
+      steps: [
+        "Vào phân khu Kho & Sản phẩm → Danh mục để khởi tạo nhóm hàng theo nền tảng (Gmail, Hotmail, Shopee, TikTok...).",
+        "Chuyển sang Sản phẩm → Thêm sản phẩm, cấu hình giá bán lẻ và chuỗi định dạng cột (VD: username|password|email|emailPassword).",
+        "Mở Kho tài khoản, chọn sản phẩm vừa tạo và dán danh sách tài khoản (mỗi dòng 1 tài khoản) để hệ thống tự động bóc tách và cộng tồn kho.",
+      ],
+    },
+    {
+      icon: Globe,
+      title: "2. Kết nối Nguồn API Ngoài (Dự phòng hết tồn)",
+      intro: "Tự động lấy hàng từ đối tác khi kho nội bộ về 0:",
+      steps: [
+        "Tại Nguồn API ngoài, thêm cấu hình Base URL, phương thức xác thực và quy tắc giải mã JSON trả về.",
+        "Bấm biểu tượng Kiểm tra kết nối để xác nhận khóa API hợp lệ và kiểm tra số dư ví đại lý bên đối tác.",
+        "Sang tab Liên kết sản phẩm để nối mặt hàng nội bộ với Product ID đối tác theo thứ tự ưu tiên (1 → 2 → 3).",
+        "Nếu đơn gọi API bị timeout, tiền khách sẽ được tạm giữ tại tab Nhật ký & Đối soát để Admin kiểm tra trước khi Hoàn tiền hoặc Xác nhận đã giao.",
+      ],
+    },
+    {
+      icon: CreditCard,
+      title: "3. Đối soát Nạp tiền QR & Thẻ cào",
+      intro: "Vận hành luồng tiền vào an toàn và chính xác:",
+      steps: [
+        "Cổng PayOS tự động xác thực chữ ký HMAC và cộng ví ngay khi khách quét mã QR đúng nội dung chuyển khoản.",
+        "Trường hợp khách chuyển khoản thủ công hoặc sai nội dung: đối chiếu sao kê thực tế rồi duyệt tay tại mục Tài chính & Đối soát → Giao dịch nạp.",
+        "Với yêu cầu đổi thẻ cào: sao chép Seri/PIN tại mục Duyệt thẻ cào để kiểm tra mệnh giá trước khi bấm Duyệt hoặc Từ chối kèm lý do.",
+      ],
+    },
+    {
+      icon: Bell,
+      title: "4. Phân quyền Nhân sự & Nhật ký Kiểm toán",
+      intro: "Kiểm soát rủi ro nội bộ trong quá trình vận hành:",
+      steps: [
+        "Tài khoản vai trò Nhân viên (Staff) chỉ được truy cập các phân khu vận hành được cấp phép, không thể tự ý xóa kho hoặc can thiệp cấu hình cốt lõi.",
+        "Mọi thao tác cộng/trừ ví thủ công, hoàn tiền đơn hàng, duyệt lệnh nạp hoặc thay đổi cài đặt đều được lưu vết kèm IP tại Nhật ký hoạt động.",
+      ],
+    },
+  ];
+
   return (
-    <div className="space-y-8 pb-12 max-w-5xl">
-      {/* Header Banner */}
-      <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-purple-800 rounded-3xl p-6 md:p-8 text-white shadow-xl relative overflow-hidden">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,_var(--tw-gradient-stops))] from-white/10 via-transparent to-transparent"></div>
-        <div className="relative space-y-4">
-          <span className="px-3 py-1 bg-white/10 backdrop-blur-md rounded-full text-xs font-bold uppercase tracking-wider">
-            Tài liệu chính thức
-          </span>
-          <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight">
-            Hướng dẫn Vận hành Hệ thống Tài Nguyên 247
-          </h1>
-          <p className="text-blue-100 max-w-2xl text-sm md:text-base">
-            Cổng thông tin hướng dẫn chi tiết dành cho Quản trị viên giúp quản lý kho hàng, cấu hình cổng thanh toán tự động, tích hợp API ngoài và theo dõi nhật ký hoạt động của hệ thống.
-          </p>
-        </div>
-      </div>
-
-      {/* Grid of Sections */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        
-        {/* Section 1: Quản lý Sản phẩm & Kho */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 shadow-md border border-gray-150 dark:border-slate-800 hover:shadow-lg transition-all space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-blue-50 dark:bg-blue-900/30 rounded-xl text-blue-600 dark:text-blue-400">
-              <KeyIcon className="w-6 h-6" />
-            </div>
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white">1. Quản lý Sản phẩm & Upload Kho</h2>
-          </div>
-          <div className="text-sm text-gray-600 dark:text-gray-400 space-y-2">
-            <p>Để thêm hoặc cập nhật kho tài khoản ảo bán lẻ:</p>
-            <ol className="list-decimal pl-4 space-y-1.5">
-              <li>Vào tab <b>Danh mục</b> để tạo phân loại (ví dụ: Gmail, Hotmail, Shopee...).</li>
-              <li>Vào tab <b>Sản phẩm</b>, nhấn <i>Thêm sản phẩm mới</i>, điền tên, giá tiền, chọn nền tảng và mô tả.</li>
-              <li>Vào tab <b>Tài khoản</b>, nhấn <i>Thêm tài khoản</i> hoặc <i>Upload danh sách</i>.</li>
-              <li>Định dạng dòng dữ liệu khuyên dùng: <code className="bg-gray-100 dark:bg-slate-800 px-1 py-0.5 rounded text-xs">TàiKhoản|MậtKhẩu|MailKhôiPhục</code> (mỗi tài khoản nằm trên 1 dòng riêng biệt).</li>
-            </ol>
-          </div>
-        </div>
-
-        {/* Section 2: Tích hợp API Ngoài */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 shadow-md border border-gray-150 dark:border-slate-800 hover:shadow-lg transition-all space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-indigo-50 dark:bg-indigo-900/30 rounded-xl text-indigo-600 dark:text-indigo-400">
-              <ArrowPathIcon className="w-6 h-6" />
-            </div>
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white">2. Tích hợp API Ngoài (Dual-Source)</h2>
-          </div>
-          <div className="text-sm text-gray-600 dark:text-gray-400 space-y-2">
-            <p>Hệ thống hỗ trợ tự động lấy hàng từ nhà cung cấp ngoài khi kho nội bộ hết hàng:</p>
-            <ol className="list-decimal pl-4 space-y-1.5">
-              <li>Vào tab <b>API Ngoài</b> (Providers) để cấu hình thông tin nhà cung cấp (ví dụ: NikClone, CloneGiáRẻ...).</li>
-              <li>Điền URL API, Token bảo mật và kích hoạt trạng thái.</li>
-              <li>Vào <b>Sản phẩm</b>, nhấn chỉnh sửa sản phẩm cần liên kết, chuyển đổi chế độ nguồn hàng sang API Ngoài và chọn ID sản phẩm tương ứng từ nhà cung cấp.</li>
-              <li>Hệ thống sẽ tự động cân đối giá mua đầu vào và trừ tiền ví khi có giao dịch.</li>
-            </ol>
-          </div>
-        </div>
-
-        {/* Section 3: Cấu hình Thanh toán PayOS */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 shadow-md border border-gray-150 dark:border-slate-800 hover:shadow-lg transition-all space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-emerald-50 dark:bg-emerald-900/30 rounded-xl text-emerald-600 dark:text-emerald-400">
-              <CreditCardIcon className="w-6 h-6" />
-            </div>
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white">3. Tự động hóa Nạp tiền (PayOS)</h2>
-          </div>
-          <div className="text-sm text-gray-600 dark:text-gray-400 space-y-2">
-            <p>Quy trình cấu hình và đối soát hóa đơn nạp tiền tự động qua QR Code:</p>
-            <ul className="list-disc pl-4 space-y-1.5">
-              <li>Đảm bảo các khóa <code className="text-xs bg-gray-100 dark:bg-slate-800 px-1">PAYOS_CLIENT_ID</code>, <code className="text-xs bg-gray-100 dark:bg-slate-800 px-1">PAYOS_API_KEY</code>, và <code className="text-xs bg-gray-100 dark:bg-slate-800 px-1">PAYOS_CHECKSUM_KEY</code> được cấu hình đúng trên máy chủ.</li>
-              <li>Khi khách hàng quét mã QR chuyển khoản chính xác nội dung, webhook sẽ tự động khớp lệnh và cộng tiền tức thì.</li>
-              <li>Trường hợp khách hàng chuyển khoản thiếu tiền hoặc sai nội dung: Admin vào mục <b>Thanh toán</b>, chọn hóa đơn đang treo (Pending), kiểm tra sao kê ngân hàng và nhấn <i>Phê duyệt thủ công</i> để cộng tiền cho khách.</li>
-            </ul>
-          </div>
-        </div>
-
-        {/* Section 4: Cảnh báo Telegram & Nhật ký Logs */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 shadow-md border border-gray-150 dark:border-slate-800 hover:shadow-lg transition-all space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-amber-50 dark:bg-amber-900/30 rounded-xl text-amber-600 dark:text-amber-400">
-              <BellIcon className="w-6 h-6" />
-            </div>
-            <h2 className="text-lg font-bold text-gray-900 dark:text-white">4. Báo động Telegram & Nhật ký Hệ thống</h2>
-          </div>
-          <div className="text-sm text-gray-600 dark:text-gray-400 space-y-2">
-            <p>Hệ thống tự động hóa giám sát an ninh và hoạt động quản trị:</p>
-            <ul className="list-disc pl-4 space-y-1.5">
-              <li><b>Telegram Alerts:</b> Cung cấp báo động thời gian thực đến điện thoại của Admin khi có yêu cầu nạp tiền mới, khi cổng thanh toán nhận tiền thành công, hoặc khi API ngoài gặp sự cố hết số dư.</li>
-              <li><b>Audit Logs:</b> Mọi hoạt động của Admin (Thay đổi số dư, phê duyệt thủ công, đổi cấu hình hệ thống) và hoạt động nhạy cảm của khách hàng (Đăng nhập, Mua hàng) đều được ghi nhận vào cơ sở dữ liệu MongoDB và hiển thị chi tiết trong hệ thống kiểm toán log của cơ sở dữ liệu để chống gian lận.</li>
-            </ul>
-          </div>
-        </div>
-
-      </div>
-
-      {/* Security & System Check Section */}
-      <div className="bg-blue-50 dark:bg-blue-950/40 rounded-2xl p-6 border border-blue-200 dark:border-blue-900/50 space-y-3">
-        <h3 className="text-sm font-bold text-blue-800 dark:text-blue-300 uppercase tracking-wide flex items-center gap-2">
-          <CommandLineIcon className="w-5 h-5" />
-          Khuyến cáo vận hành an toàn
-        </h3>
-        <p className="text-xs text-blue-700 dark:text-blue-400 leading-relaxed">
-          1. Tuyệt đối không chia sẻ khóa Token API của nhà cung cấp ngoài hoặc API Key PayOS cho bất kỳ bên thứ ba nào. <br />
-          2. Khi thay đổi cấu hình hệ thống hoặc số dư người dùng thủ công, hệ thống luôn ghi lại nhật ký hành động đi kèm địa chỉ IP và mã Admin phục vụ đối soát chéo. <br />
-          3. Hãy định kỳ rà soát các sản phẩm cấu hình API ngoài để tránh tình trạng nhà cung cấp thay đổi giá mua tăng đột biến gây thua lỗ.
+    <div className="max-w-5xl space-y-5 pb-8">
+      {/* Clean Header Card */}
+      <div className="rounded-xl border border-[#E2E8F0] bg-white p-5">
+        <span className="inline-flex rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-xs font-medium text-[#059669]">
+          Sổ tay vận hành nội bộ
+        </span>
+        <h1 className="mt-2 text-lg font-semibold text-[#0F172A]">
+          Hướng dẫn vận hành quản trị {APP_NAME}
+        </h1>
+        <p className="mt-1 text-xs leading-relaxed text-[#475569]">
+          Tài liệu chuẩn hóa quy trình nhập kho, kết nối nguồn cung dự phòng, đối soát thanh toán và giám sát an toàn tài chính dành cho Quản trị viên và Nhân viên vận hành.
         </p>
+      </div>
+
+      {/* Operational Guides Grid */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {sections.map((sec) => {
+          const Icon = sec.icon;
+          return (
+            <div
+              key={sec.title}
+              className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-3"
+            >
+              <div className="flex items-center gap-2.5">
+                <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]">
+                  <Icon className="size-4" strokeWidth={1.75} />
+                </div>
+                <h2 className="text-sm font-semibold text-[#0F172A]">
+                  {sec.title}
+                </h2>
+              </div>
+
+              <p className="text-xs text-[#475569]">{sec.intro}</p>
+
+              <ol className="list-decimal space-y-1.5 pl-4 text-xs leading-relaxed text-[#475569]">
+                {sec.steps.map((step, idx) => (
+                  <li key={idx}>{step}</li>
+                ))}
+              </ol>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Security Notice */}
+      <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4">
+        <div className="flex items-start gap-2.5">
+          <ShieldCheck
+            className="mt-0.5 size-4 shrink-0 text-[#B45309]"
+            strokeWidth={1.75}
+          />
+          <div className="space-y-1 text-xs text-[#92400E]">
+            <p className="font-semibold">Nguyên tắc an toàn bắt buộc</p>
+            <p className="leading-relaxed">
+              1. Tuyệt đối không chia sẻ API Key đối tác hoặc Checksum Key cổng thanh toán ra bên ngoài. • 2. Luôn ghi rõ lý do sổ quỹ khi cộng/trừ số dư ví khách hàng thủ công. • 3. Định kỳ kiểm tra tỷ giá nguồn API ngoài để đảm bảo biên lợi nhuận dương trên từng mặt hàng.
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );

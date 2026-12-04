@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
-import { APP_NAME } from '@/constants/app';
+import { APP_NAME } from "@/constants/app";
 import { Toaster } from "../components/ui/sonner";
 
 export const metadata: Metadata = {
   title: `Quản trị hệ thống - ${APP_NAME}`,
-  description: "Bảng điều khiển quản trị hệ thống bán tài khoản và dịch vụ trực tuyến",
+  description: "Không gian quản trị vận hành kho tài khoản, dịch vụ và đối soát tài chính",
 };
 
 export default function AdminLayout({
@@ -13,7 +13,7 @@ export default function AdminLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-slate-950">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
       {children}
       <Toaster />
     </div>

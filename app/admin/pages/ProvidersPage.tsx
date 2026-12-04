@@ -1,17 +1,17 @@
-// Force recompile
 "use client";
 
 import { useState } from "react";
+import { Plus } from "lucide-react";
 import { ProvidersListTab } from "../components/providers/ProvidersListTab";
 import { ProviderWizardTab } from "../components/providers/ProviderWizardTab";
 import { ProductMappingTab } from "../components/providers/ProductMappingTab";
 import { ExternalOrderLogsTab } from "../components/providers/ExternalOrderLogsTab";
+import { Button } from "@/app/components/ui/button";
 
 type Tab = "list" | "wizard" | "mapping" | "logs";
 
 export function ProvidersPage() {
   const [activeTab, setActiveTab] = useState<Tab>("list");
-  // Lưu state provider đang sửa để truyền qua tab wizard
   const [editingProviderId, setEditingProviderId] = useState<string | null>(null);
 
   const handleEditProvider = (id: string) => {
@@ -24,72 +24,57 @@ export function ProvidersPage() {
     setActiveTab("list");
   };
 
+  const tabs: Array<{ id: Tab; label: string }> = [
+    { id: "list", label: "Danh sách nguồn API" },
+    { id: "wizard", label: editingProviderId ? "Sửa cấu hình" : "Thêm cấu hình (Wizard)" },
+    { id: "mapping", label: "Liên kết sản phẩm" },
+    { id: "logs", label: "Nhật ký & Đối soát" },
+  ];
+
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
-        <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Tích hợp API Ngoài</h2>
+    <div className="space-y-4">
+      {/* Sub-navigation bar */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-1 overflow-x-auto rounded-xl border border-[#E2E8F0] bg-white p-1">
+          {tabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  if (tab.id === "wizard" && activeTab !== "wizard") {
+                    setEditingProviderId(null);
+                  }
+                  setActiveTab(tab.id);
+                }}
+                className={`h-8 rounded-lg px-3 text-xs font-medium whitespace-nowrap transition-colors ${
+                  active
+                    ? "bg-[#ECFDF5] text-[#059669]"
+                    : "text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
         {activeTab !== "wizard" && (
-          <button
+          <Button
             onClick={() => {
               setEditingProviderId(null);
               setActiveTab("wizard");
             }}
-            className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm font-medium"
           >
-            + Thêm cấu hình API
-          </button>
+            <Plus className="size-4" strokeWidth={1.75} />
+            Thêm nguồn API
+          </Button>
         )}
       </div>
 
-      {/* Tabs Navigation */}
-      <div className="flex border-b border-gray-200 dark:border-slate-700 gap-4 overflow-x-auto">
-        <button
-          onClick={() => setActiveTab("list")}
-          className={`pb-3 px-2 border-b-2 font-medium text-sm whitespace-nowrap transition-colors ${
-            activeTab === "list"
-              ? "border-blue-600 text-blue-600 dark:text-blue-400"
-              : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-          }`}
-        >
-          Danh sách API
-        </button>
-        <button
-          onClick={() => {
-            setEditingProviderId(null);
-            setActiveTab("wizard");
-          }}
-          className={`pb-3 px-2 border-b-2 font-medium text-sm whitespace-nowrap transition-colors ${
-            activeTab === "wizard"
-              ? "border-blue-600 text-blue-600 dark:text-blue-400"
-              : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-          }`}
-        >
-          {editingProviderId ? "Sửa cấu hình" : "Thêm mới (Wizard)"}
-        </button>
-        <button
-          onClick={() => setActiveTab("mapping")}
-          className={`pb-3 px-2 border-b-2 font-medium text-sm whitespace-nowrap transition-colors ${
-            activeTab === "mapping"
-              ? "border-blue-600 text-blue-600 dark:text-blue-400"
-              : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-          }`}
-        >
-          Mapping Sản phẩm
-        </button>
-        <button
-          onClick={() => setActiveTab("logs")}
-          className={`pb-3 px-2 border-b-2 font-medium text-sm whitespace-nowrap transition-colors ${
-            activeTab === "logs"
-              ? "border-blue-600 text-blue-600 dark:text-blue-400"
-              : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-          }`}
-        >
-          Lịch sử giao dịch (Log)
-        </button>
-      </div>
-
-      {/* Tab Content */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow-sm border border-gray-200 dark:border-slate-700 p-6">
+      {/* Tab Body */}
+      <div className="rounded-xl border border-[#E2E8F0] bg-white p-5">
         {activeTab === "list" && <ProvidersListTab onEdit={handleEditProvider} />}
         {activeTab === "wizard" && (
           <ProviderWizardTab

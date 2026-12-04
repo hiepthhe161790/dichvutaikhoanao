@@ -1,8 +1,39 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { PlusIcon, PencilIcon, TrashIcon, EyeIcon, EyeSlashIcon, PhotoIcon } from "@heroicons/react/24/outline";
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
+  FileText,
+  Search,
+} from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/app/components/ui/button";
+import { Input } from "@/app/components/ui/input";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import { ConfirmDialog } from "@/app/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/app/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/app/components/ui/table";
 
 interface Post {
   _id: string;
@@ -25,6 +56,11 @@ export function PostsPage() {
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingPost, setEditingPost] = useState<Post | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<Post | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
   const [formData, setFormData] = useState({
     title: "",
     content: "",
@@ -56,136 +92,24 @@ export function PostsPage() {
       setLoading(true);
       const params = new URLSearchParams({
         page: currentPage.toString(),
-        limit: '10',
+        limit: "10",
       });
-
-      if (selectedCategory) {
-        params.append('category', selectedCategory);
-      }
-
-      if (searchQuery) {
-        params.append('search', searchQuery);
-      }
+      if (selectedCategory) params.append("category", selectedCategory);
+      if (searchQuery) params.append("search", searchQuery);
 
       const response = await fetch(`/api/admin/posts?${params}`);
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to fetch posts');
+        throw new Error(data.error || "Không thể tải danh sách bài viết");
       }
 
-      setPosts(data.data);
-      setTotalPages(data.pagination?.totalPages || 1);
+      setPosts(data.data || []);
+      setTotalPages(Math.max(1, data.pagination?.totalPages || 1));
     } catch (error: any) {
-      console.error('Error fetching posts:', error);
-      toast.error("Lỗi", {
-        description: "Không thể tải danh sách bài viết",
-      });
+      toast.error(error.message || "Không thể tải danh sách bài viết");
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    // Generate slug from title if not provided
-    const slug = formData.slug || formData.title.toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '');
-
-    const postData = {
-      ...formData,
-      slug,
-      tags: formData.tags.split(',').map(tag => tag.trim()).filter(tag => tag),
-    };
-
-    try {
-      const url = editingPost ? `/api/admin/posts/${editingPost._id}` : '/api/admin/posts';
-      const method = editingPost ? 'PUT' : 'POST';
-
-      const response = await fetch(url, {
-        method,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(postData),
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Failed to save post');
-      }
-
-      toast.success(editingPost ? "Cập nhật bài viết thành công" : "Thêm bài viết thành công");
-      setIsModalOpen(false);
-      setEditingPost(null);
-      resetForm();
-      fetchPosts();
-    } catch (error: any) {
-      console.error('Error saving post:', error);
-      toast.error("Lỗi", {
-        description: error.message || "Không thể lưu bài viết",
-      });
-    }
-  };
-
-  const handleEdit = (post: Post) => {
-    setEditingPost(post);
-    setFormData({
-      title: post.title,
-      content: post.content || "",
-      excerpt: post.excerpt,
-      author: post.author,
-      category: post.category,
-      tags: post.tags.join(', '),
-      slug: post.slug,
-      image: post.image || "",
-      isPublished: post.isPublished,
-    });
-    setIsModalOpen(true);
-  };
-
-  const handleDelete = async (id: string) => {
-    if (!confirm('Bạn có chắc chắn muốn xóa bài viết này?')) return;
-
-    try {
-      const response = await fetch(`/api/admin/posts/${id}`, {
-        method: 'DELETE',
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to delete post');
-      }
-
-      toast.success("Xóa bài viết thành công");
-      fetchPosts();
-    } catch (error: any) {
-      console.error('Error deleting post:', error);
-      toast.error("Lỗi", {
-        description: "Không thể xóa bài viết",
-      });
-    }
-  };
-
-  const togglePublished = async (id: string, currentStatus: boolean) => {
-    try {
-      const response = await fetch(`/api/admin/posts/${id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ isPublished: !currentStatus }),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to toggle post status');
-      }
-
-      toast.success(`Bài viết đã ${!currentStatus ? 'xuất bản' : 'ẩn'}`);
-      fetchPosts();
-    } catch (error: any) {
-      console.error('Error toggling post:', error);
-      toast.error("Lỗi", {
-        description: "Không thể thay đổi trạng thái bài viết",
-      });
     }
   };
 
@@ -203,386 +127,529 @@ export function PostsPage() {
     });
   };
 
-  const filteredPosts = posts.filter(post => {
-    const matchesSearch = post.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                         post.excerpt.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCategory = !selectedCategory || post.category === selectedCategory;
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    const slug =
+      formData.slug ||
+      formData.title
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/đ/g, "d")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+
+    const postData = {
+      ...formData,
+      slug,
+      tags: formData.tags
+        .split(",")
+        .map((tag) => tag.trim())
+        .filter(Boolean),
+    };
+
+    try {
+      setSubmitting(true);
+      const url = editingPost
+        ? `/api/admin/posts/${editingPost._id}`
+        : "/api/admin/posts";
+      const method = editingPost ? "PUT" : "POST";
+
+      const response = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(postData),
+      });
+
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Không thể lưu bài viết");
+      }
+
+      toast.success(
+        editingPost ? "Đã cập nhật bài viết" : "Đã tạo bài viết mới"
+      );
+      setIsModalOpen(false);
+      setEditingPost(null);
+      resetForm();
+      fetchPosts();
+    } catch (error: any) {
+      toast.error(error.message || "Không thể lưu bài viết");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleEdit = (post: Post) => {
+    setEditingPost(post);
+    setFormData({
+      title: post.title,
+      content: post.content || "",
+      excerpt: post.excerpt,
+      author: post.author,
+      category: post.category,
+      tags: (post.tags || []).join(", "),
+      slug: post.slug,
+      image: post.image || "",
+      isPublished: post.isPublished,
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+
+    try {
+      setDeleting(true);
+      const response = await fetch(`/api/admin/posts/${deleteTarget._id}`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        throw new Error("Không thể xóa bài viết");
+      }
+
+      toast.success("Đã xóa bài viết");
+      setDeleteTarget(null);
+      fetchPosts();
+    } catch (error: any) {
+      toast.error(error.message || "Không thể xóa bài viết");
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const togglePublished = async (id: string, currentStatus: boolean) => {
+    try {
+      const response = await fetch(`/api/admin/posts/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isPublished: !currentStatus }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Không thể thay đổi trạng thái bài viết");
+      }
+
+      toast.success(`Đã ${!currentStatus ? "xuất bản" : "chuyển về bản nháp"}`);
+      fetchPosts();
+    } catch (error: any) {
+      toast.error(error.message || "Không thể thay đổi trạng thái");
+    }
+  };
+
+  const filteredPosts = posts.filter((post) => {
+    const matchesSearch =
+      post.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      post.excerpt.toLowerCase().includes(searchQuery.toLowerCase());
+    const matchesCategory =
+      !selectedCategory || post.category === selectedCategory;
     return matchesSearch && matchesCategory;
   });
 
-  const categories = [...new Set(posts.map(post => post.category))];
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
-      </div>
-    );
-  }
+  const categories = [...new Set(posts.map((post) => post.category))];
+  const categoryLabels: Record<string, string> = {
+    general: "Chung",
+    news: "Tin tức",
+    guide: "Hướng dẫn",
+    announcement: "Thông báo",
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-            Quản lý bài viết
-          </h1>
-          <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
-            Quản lý bài viết và nội dung của hệ thống
-          </p>
+    <div className="space-y-4">
+      {/* Toolbar */}
+      <div className="flex flex-col gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-1 flex-wrap items-center gap-2.5">
+          <div className="relative flex-1 min-w-[220px] max-w-md">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#94A3B8]"
+              strokeWidth={1.75}
+            />
+            <Input
+              type="text"
+              placeholder="Tìm tiêu đề hoặc tóm tắt bài viết..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="pl-9"
+            />
+          </div>
+
+          <select
+            value={selectedCategory}
+            onChange={(e) => {
+              setSelectedCategory(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="flex h-9 rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#059669]"
+          >
+            <option value="">Tất cả chuyên mục</option>
+            {categories.map((category) => (
+              <option key={category} value={category}>
+                {categoryLabels[category] || category}
+              </option>
+            ))}
+          </select>
         </div>
 
-        <button
+        <Button
           onClick={() => {
             setEditingPost(null);
             resetForm();
             setIsModalOpen(true);
           }}
-          className="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-medium transition-colors"
         >
-          <PlusIcon className="w-5 h-5" />
-          Thêm bài viết
-        </button>
+          <Plus className="size-4" strokeWidth={1.75} />
+          Viết bài mới
+        </Button>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-4">
-        <input
-          type="text"
-          placeholder="Tìm kiếm bài viết..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="flex-1 px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100"
-        />
-
-        <select
-          value={selectedCategory}
-          onChange={(e) => {
-            setSelectedCategory(e.target.value);
-            setCurrentPage(1);
-          }}
-          className="px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100"
-        >
-          <option value="">Tất cả danh mục</option>
-          {categories.map((category) => (
-            <option key={category} value={category}>
-              {category === 'general' ? 'Chung' : category}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* Posts List */}
-      <div className="bg-white dark:bg-slate-800 rounded-lg shadow-sm border border-gray-200 dark:border-slate-700 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-slate-700">
-              <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
-                  Bài viết
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
-                  Danh mục
-                </th>
-                <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
-                  Trạng thái
-                </th>
-                <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
-                  Ngày tạo
-                </th>
-                <th className="px-6 py-3 text-center text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
-                  Thao tác
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-slate-600">
-              {filteredPosts.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="px-6 py-8 text-center text-gray-500 dark:text-gray-400">
-                    {searchQuery || selectedCategory ? "Không tìm thấy bài viết phù hợp" : "Chưa có bài viết nào"}
-                  </td>
-                </tr>
-              ) : (
-                filteredPosts.map((post) => (
-                  <tr key={post._id} className="hover:bg-gray-50 dark:hover:bg-slate-700/50">
-                    <td className="px-6 py-4">
-                      <div className="flex items-start gap-3">
-                        {post.image ? (
-                          <img
-                            src={post.image}
-                            alt={post.title}
-                            className="w-12 h-12 object-cover rounded-lg flex-shrink-0"
-                          />
-                        ) : (
-                          <div className="w-12 h-12 bg-gray-200 dark:bg-slate-600 rounded-lg flex items-center justify-center flex-shrink-0">
-                            <PhotoIcon className="w-6 h-6 text-gray-400" />
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm font-medium text-gray-900 dark:text-gray-100 truncate">
-                            {post.title}
-                          </div>
-                          <div className="text-sm text-gray-500 dark:text-gray-400 truncate">
-                            {post.excerpt}
-                          </div>
-                          <div className="text-xs text-gray-400 dark:text-gray-500">
-                            Slug: {post.slug}
-                          </div>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 text-sm text-gray-900 dark:text-gray-100">
-                      {post.category === 'general' ? 'Chung' : post.category}
-                    </td>
-                    <td className="px-6 py-4 text-center">
-                      <button
-                        onClick={() => togglePublished(post._id, post.isPublished)}
-                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${
-                          post.isPublished
-                            ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400'
-                            : 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400'
-                        }`}
-                      >
-                        {post.isPublished ? (
-                          <>
-                            <EyeIcon className="w-3 h-3" />
-                            Published
-                          </>
-                        ) : (
-                          <>
-                            <EyeSlashIcon className="w-3 h-3" />
-                            Draft
-                          </>
-                        )}
-                      </button>
-                    </td>
-                    <td className="px-6 py-4 text-center text-sm text-gray-900 dark:text-gray-100">
-                      {new Date(post.createdAt).toLocaleDateString('vi-VN')}
-                    </td>
-                    <td className="px-6 py-4 text-center">
-                      <div className="flex items-center justify-center gap-2">
-                        <button
-                          onClick={() => handleEdit(post)}
-                          className="p-1 text-blue-600 hover:text-blue-800 dark:text-blue-400 dark:hover:text-blue-300"
-                          title="Chỉnh sửa"
-                        >
-                          <PencilIcon className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(post._id)}
-                          className="p-1 text-red-600 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
-                          title="Xóa"
-                        >
-                          <TrashIcon className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-2">
-          <button
-            onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
-            disabled={currentPage === 1}
-            className="px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors"
-          >
-            Trước
-          </button>
-
-          {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-            const pageNum = currentPage - 2 + i;
-            if (pageNum > 0 && pageNum <= totalPages) {
-              return (
-                <button
-                  key={pageNum}
-                  onClick={() => setCurrentPage(pageNum)}
-                  className={`px-4 py-2 rounded-lg font-medium transition-colors ${
-                    currentPage === pageNum
-                      ? "bg-blue-600 text-white"
-                      : "border border-gray-300 dark:border-slate-600 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-700"
-                  }`}
-                >
-                  {pageNum}
-                </button>
-              );
-            }
-            return null;
-          })}
-
-          <button
-            onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
-            disabled={currentPage === totalPages}
-            className="px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors"
-          >
-            Sau
-          </button>
-        </div>
-      )}
-
-      {/* Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-800 rounded-lg shadow-lg w-full max-w-4xl max-h-[90vh] overflow-y-auto">
-            <div className="p-6">
-              <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-                {editingPost ? 'Chỉnh sửa bài viết' : 'Thêm bài viết mới'}
-              </h2>
-
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                      Tiêu đề
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.title}
-                      onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                      Tác giả
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.author}
-                      onChange={(e) => setFormData({ ...formData, author: e.target.value })}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                      Danh mục
-                    </label>
-                    <select
-                      value={formData.category}
-                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100"
-                    >
-                      <option value="general">Chung</option>
-                      <option value="news">Tin tức</option>
-                      <option value="guide">Hướng dẫn</option>
-                      <option value="announcement">Thông báo</option>
-                    </select>
-                  </div>
-
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                      Slug (URL)
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.slug}
-                      onChange={(e) => setFormData({ ...formData, slug: e.target.value })}
-                      placeholder="Tự động tạo từ tiêu đề"
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100"
-                    />
-                  </div>
-
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                      Hình ảnh (URL)
-                    </label>
-                    <input
-                      type="url"
-                      value={formData.image}
-                      onChange={(e) => setFormData({ ...formData, image: e.target.value })}
-                      placeholder="https://example.com/image.jpg"
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100"
-                    />
-                  </div>
-
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                      Tags (phân cách bằng dấu phẩy)
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.tags}
-                      onChange={(e) => setFormData({ ...formData, tags: e.target.value })}
-                      placeholder="tag1, tag2, tag3"
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100"
-                    />
-                  </div>
-
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                      Tóm tắt
-                    </label>
-                    <textarea
-                      value={formData.excerpt}
-                      onChange={(e) => setFormData({ ...formData, excerpt: e.target.value })}
-                      rows={3}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100"
-                      required
-                    />
-                  </div>
-
-                  <div className="md:col-span-2">
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                      Nội dung
-                    </label>
-                    <textarea
-                      value={formData.content}
-                      onChange={(e) => setFormData({ ...formData, content: e.target.value })}
-                      rows={8}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-700 text-gray-900 dark:text-gray-100"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="isPublished"
-                    checked={formData.isPublished}
-                    onChange={(e) => setFormData({ ...formData, isPublished: e.target.checked })}
-                    className="rounded"
-                  />
-                  <label htmlFor="isPublished" className="text-sm text-gray-700 dark:text-gray-300">
-                    Xuất bản ngay
-                  </label>
-                </div>
-
-                <div className="flex gap-3 pt-4">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsModalOpen(false);
-                      setEditingPost(null);
-                      resetForm();
-                    }}
-                    className="flex-1 px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-slate-700"
-                  >
-                    Hủy
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg"
-                  >
-                    {editingPost ? 'Cập nhật' : 'Thêm mới'}
-                  </button>
-                </div>
-              </form>
-            </div>
+      {/* Table */}
+      <div className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
+        {loading ? (
+          <div className="space-y-2.5 p-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
           </div>
-        </div>
-      )}
+        ) : filteredPosts.length === 0 ? (
+          <EmptyState
+            icon={FileText}
+            title="Chưa có bài viết nào"
+            description="Đăng tải hướng dẫn sử dụng hoặc thông báo bảo trì cho khách hàng."
+            action={
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingPost(null);
+                  resetForm();
+                  setIsModalOpen(true);
+                }}
+              >
+                <Plus className="size-4" strokeWidth={1.75} />
+                Tạo bài viết đầu tiên
+              </Button>
+            }
+            className="rounded-none border-0"
+          />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Bài viết</TableHead>
+                <TableHead>Chuyên mục</TableHead>
+                <TableHead className="text-center">Trạng thái</TableHead>
+                <TableHead>Ngày tạo</TableHead>
+                <TableHead className="text-right">Thao tác</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {filteredPosts.map((post) => (
+                <TableRow key={post._id}>
+                  <TableCell className="max-w-md">
+                    <div className="flex items-start gap-3">
+                      {post.image ? (
+                        <img
+                          src={post.image}
+                          alt={post.title}
+                          className="size-10 shrink-0 rounded-lg border border-[#E2E8F0] object-cover"
+                        />
+                      ) : (
+                        <div className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-[#94A3B8]">
+                          <ImageIcon className="size-4" strokeWidth={1.75} />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium text-[#0F172A]">
+                          {post.title}
+                        </p>
+                        <p className="truncate text-xs text-[#64748B]">
+                          {post.excerpt}
+                        </p>
+                        <p className="truncate font-mono text-[11px] text-[#94A3B8]">
+                          /{post.slug}
+                        </p>
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline">
+                      {categoryLabels[post.category] || post.category}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <button
+                      type="button"
+                      onClick={() => togglePublished(post._id, post.isPublished)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-0.5 text-xs font-medium transition-colors ${
+                        post.isPublished
+                          ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]"
+                          : "border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]"
+                      }`}
+                    >
+                      {post.isPublished ? (
+                        <>
+                          <Eye className="size-3" strokeWidth={1.75} />
+                          Đã xuất bản
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="size-3" strokeWidth={1.75} />
+                          Bản nháp
+                        </>
+                      )}
+                    </button>
+                  </TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums text-[#64748B] whitespace-nowrap">
+                    {new Date(post.createdAt).toLocaleDateString("vi-VN")}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="inline-flex items-center justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => handleEdit(post)}
+                        title="Chỉnh sửa"
+                      >
+                        <Pencil className="size-3.5" strokeWidth={1.75} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => setDeleteTarget(post)}
+                        title="Xóa bài viết"
+                        className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                      >
+                        <Trash2 className="size-3.5" strokeWidth={1.75} />
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+
+        {totalPages > 1 && (
+          <div className="flex items-center justify-between border-t border-[#E2E8F0] px-4 py-3">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
+              disabled={currentPage === 1}
+            >
+              Trước
+            </Button>
+            <span className="font-mono text-xs tabular-nums text-[#475569]">
+              Trang <strong className="text-[#0F172A]">{currentPage}</strong> /{" "}
+              {totalPages}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                setCurrentPage(Math.min(totalPages, currentPage + 1))
+              }
+              disabled={currentPage === totalPages}
+            >
+              Sau
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* Add / Edit Post Dialog */}
+      <Dialog
+        open={isModalOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setIsModalOpen(false);
+            setEditingPost(null);
+            resetForm();
+          }
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>
+              {editingPost ? "Chỉnh sửa bài viết" : "Thêm bài viết mới"}
+            </DialogTitle>
+            <DialogDescription>
+              Soạn nội dung hướng dẫn hoặc bản tin thông báo cho khách hàng
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+              <div className="md:col-span-2">
+                <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                  Tiêu đề bài viết <span className="text-[#DC2626]">*</span>
+                </label>
+                <Input
+                  type="text"
+                  value={formData.title}
+                  onChange={(e) =>
+                    setFormData({ ...formData, title: e.target.value })
+                  }
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                  Tác giả hiển thị
+                </label>
+                <Input
+                  type="text"
+                  value={formData.author}
+                  onChange={(e) =>
+                    setFormData({ ...formData, author: e.target.value })
+                  }
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                  Chuyên mục
+                </label>
+                <select
+                  value={formData.category}
+                  onChange={(e) =>
+                    setFormData({ ...formData, category: e.target.value })
+                  }
+                  className="flex h-9 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#059669]"
+                >
+                  <option value="general">Chung</option>
+                  <option value="news">Tin tức</option>
+                  <option value="guide">Hướng dẫn</option>
+                  <option value="announcement">Thông báo</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                  Slug (Đường dẫn URL)
+                </label>
+                <Input
+                  type="text"
+                  value={formData.slug}
+                  onChange={(e) =>
+                    setFormData({ ...formData, slug: e.target.value })
+                  }
+                  placeholder="Tự động tạo từ tiêu đề nếu để trống"
+                  className="font-mono text-xs"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                  Ảnh bìa (URL)
+                </label>
+                <Input
+                  type="url"
+                  value={formData.image}
+                  onChange={(e) =>
+                    setFormData({ ...formData, image: e.target.value })
+                  }
+                  placeholder="https://example.com/cover.jpg"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                  Từ khóa (phân cách bằng dấu phẩy)
+                </label>
+                <Input
+                  type="text"
+                  value={formData.tags}
+                  onChange={(e) =>
+                    setFormData({ ...formData, tags: e.target.value })
+                  }
+                  placeholder="huong-dan, bao-mat, gmail"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                  Tóm tắt ngắn <span className="text-[#DC2626]">*</span>
+                </label>
+                <textarea
+                  rows={2}
+                  value={formData.excerpt}
+                  onChange={(e) =>
+                    setFormData({ ...formData, excerpt: e.target.value })
+                  }
+                  required
+                  className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#059669]"
+                />
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                  Nội dung chi tiết (Hỗ trợ HTML) <span className="text-[#DC2626]">*</span>
+                </label>
+                <textarea
+                  rows={8}
+                  value={formData.content}
+                  onChange={(e) =>
+                    setFormData({ ...formData, content: e.target.value })
+                  }
+                  required
+                  className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#059669]"
+                />
+              </div>
+            </div>
+
+            <label className="inline-flex cursor-pointer items-center gap-2 select-none">
+              <input
+                type="checkbox"
+                checked={formData.isPublished}
+                onChange={(e) =>
+                  setFormData({ ...formData, isPublished: e.target.checked })
+                }
+                className="size-4 rounded border-[#CBD5E1] text-[#059669]"
+              />
+              <span className="text-xs font-medium text-[#0F172A]">
+                Xuất bản công khai ngay sau khi lưu
+              </span>
+            </label>
+
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setIsModalOpen(false);
+                  setEditingPost(null);
+                  resetForm();
+                }}
+                disabled={submitting}
+              >
+                Hủy
+              </Button>
+              <Button type="submit" loading={submitting}>
+                {editingPost ? "Lưu cập nhật" : "Đăng bài viết"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Xóa bài viết?"
+        description={
+          deleteTarget
+            ? `Xóa bài viết "${deleteTarget.title}" khỏi hệ thống tin tức.`
+            : undefined
+        }
+        confirmText="Xóa bài viết"
+        variant="destructive"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

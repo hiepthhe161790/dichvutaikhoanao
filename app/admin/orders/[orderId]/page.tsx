@@ -1,12 +1,16 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { ChevronLeft, Copy, Download, AlertCircle } from "lucide-react";
+import { ChevronLeft, Copy, Download, Clock, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
 import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
 import { useAuthContext } from "@/lib/context/AuthContext";
+import { Button } from "@/app/components/ui/button";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
 
 interface OrderDetail {
   _id: string;
@@ -68,7 +72,6 @@ function AdminOrderDetailContent() {
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
-  const [newStatus, setNewStatus] = useState<string>("");
 
   useEffect(() => {
     if (user?.role === "admin" && orderId) {
@@ -78,169 +81,156 @@ function AdminOrderDetailContent() {
     }
   }, [orderId, user?.role]);
 
-  if (user && user.role !== "admin") {
-    return (
-      <div className="p-6 max-w-2xl mx-auto text-center py-16">
-        <p className="text-red-600 dark:text-red-400 font-semibold text-lg">
-          Chỉ Quản trị viên (Admin) mới có quyền xem chi tiết đơn hàng tài khoản.
-        </p>
-        <Link href="/admin" className="inline-block mt-4 text-blue-600 hover:underline">
-          ← Quay lại trang quản trị
-        </Link>
-      </div>
-    );
-  }
-
   const fetchOrderDetail = async () => {
     try {
       setLoading(true);
       const response = await fetch(`/api/orders/${orderId}`);
-
       if (!response.ok) {
-        throw new Error("Không thể tải dữ liệu");
+        throw new Error("Không thể tải dữ liệu đơn hàng");
       }
-
       const data = await response.json();
       setOrder(data);
-      setNewStatus(data.status);
-    } catch (error) {
-      console.error("Error fetching order:", error);
-      toast.error("Lỗi", {
-        description: "Không thể tải thông tin đơn hàng",
-      });
+    } catch {
+      toast.error("Không thể tải thông tin đơn hàng");
     } finally {
       setLoading(false);
     }
   };
 
-  const copyToClipboard = (text: string) => {
+  if (user && user.role !== "admin") {
+    return (
+      <div className="mx-auto max-w-xl p-6 py-16">
+        <EmptyState
+          icon={ShieldAlert}
+          title="Không đủ quyền truy cập"
+          description="Chỉ Quản trị viên (Admin) mới được phép xem dữ liệu tài khoản đã xuất của khách hàng."
+          action={
+            <Button variant="outline" asChild>
+              <Link href="/admin">Quay lại trang quản trị</Link>
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
+  const copyToClipboard = (text: string, label = "dữ liệu") => {
     navigator.clipboard.writeText(text);
-    toast.success("Đã sao chép!", {
-      description: "Dữ liệu đã được sao chép vào clipboard",
-    });
+    toast.success(`Đã sao chép ${label}`);
+  };
+
+  const formatRawLine = (acc: NonNullable<OrderDetail["accounts"]>[number]) => {
+    if (acc.raw) return acc.raw;
+    return [
+      acc.username,
+      acc.password,
+      acc.phone,
+      acc.email,
+      acc.emailPassword,
+      acc.additionalInfo?.extra1,
+      acc.additionalInfo?.extra2,
+    ]
+      .map((p) => (p && p !== "N/A" ? p : ""))
+      .filter(Boolean)
+      .join("|");
   };
 
   const copyAllAccounts = () => {
     if (!order?.accounts) return;
-    const allData = order.accounts
-      .map((acc) => {
-        if (acc.raw) return acc.raw;
-        return [
-          acc.username,
-          acc.password,
-          acc.phone,
-          acc.email,
-          acc.emailPassword,
-          acc.additionalInfo?.extra1,
-          acc.additionalInfo?.extra2
-        ].map(p => (p && p !== 'N/A') ? p : '').filter(Boolean).join("|");
-      })
-      .join("\n");
+    const allData = order.accounts.map(formatRawLine).join("\n");
     navigator.clipboard.writeText(allData);
-    toast.success("Đã sao chép toàn bộ!", {
-      description: `${order.accounts.length} tài khoản được sao chép`,
-    });
+    toast.success(`Đã sao chép toàn bộ ${order.accounts.length} tài khoản`);
   };
 
   const downloadTxt = () => {
     if (!order?.accounts) return;
-    const content = order.accounts
-      .map((acc) => {
-        if (acc.raw) return acc.raw;
-        return [
-          acc.username,
-          acc.password,
-          acc.phone,
-          acc.email,
-          acc.emailPassword,
-          acc.additionalInfo?.extra1,
-          acc.additionalInfo?.extra2
-        ].map(p => (p && p !== 'N/A') ? p : '').filter(Boolean).join("|");
-      })
-      .join("\n");
+    const content = order.accounts.map(formatRawLine).join("\n");
     const element = document.createElement("a");
-    element.setAttribute("href", "data:text/plain;charset=utf-8," + encodeURIComponent(content));
+    element.setAttribute(
+      "href",
+      "data:text/plain;charset=utf-8," + encodeURIComponent(content)
+    );
     element.setAttribute("download", `order-${orderId}.txt`);
     element.style.display = "none";
     document.body.appendChild(element);
     element.click();
     document.body.removeChild(element);
-    toast.success("Đã tải file TXT", {
-      description: `order-${orderId}.txt`,
-    });
+    toast.success(`Đã tải xuống tệp order-${orderId}.txt`);
   };
 
   const downloadExcel = () => {
     if (!order?.accounts) return;
     const rows = order.accounts.map((acc) => {
-      if (acc.raw && acc.raw.includes('|')) {
-        return acc.raw.split('|').map(s => s.trim());
+      if (acc.raw && acc.raw.includes("|")) {
+        return acc.raw.split("|").map((s) => s.trim());
       }
       return [
         acc.username,
         acc.password,
-        acc.phone || 'N/A',
-        acc.email || 'N/A',
-        acc.emailPassword || 'N/A',
-        acc.additionalInfo?.extra1 || 'N/A',
-        acc.additionalInfo?.extra2 || 'N/A'
+        acc.phone || "N/A",
+        acc.email || "N/A",
+        acc.emailPassword || "N/A",
+        acc.additionalInfo?.extra1 || "N/A",
+        acc.additionalInfo?.extra2 || "N/A",
       ];
     });
 
-    const maxCols = Math.max(...rows.map(r => r.length), 5);
-    const defaultHeaders = ["TÀI KHOẢN", "MẬT KHẨU", "SDT", "EMAIL KHÔI PHỤC", "MẬT KHẨU EMAIL", "COOKIE / TOKEN", "THÔNG TIN 1", "THÔNG TIN 2"];
+    const maxCols = Math.max(...rows.map((r) => r.length), 5);
+    const defaultHeaders = [
+      "TÀI KHOẢN",
+      "MẬT KHẨU",
+      "SDT",
+      "EMAIL KHÔI PHỤC",
+      "MẬT KHẨU EMAIL",
+      "COOKIE / TOKEN",
+      "THÔNG TIN 1",
+      "THÔNG TIN 2",
+    ];
     const headers = [];
     for (let i = 0; i < maxCols; i++) {
       headers.push(defaultHeaders[i] || `CỘT ${i + 1}`);
     }
 
     const csvContent = `\ufeff${[headers, ...rows]
-      .map((row) => row.map((cell) => `"${(cell || "").replace(/"/g, '""')}"`).join(","))
+      .map((row) =>
+        row.map((cell) => `"${(cell || "").replace(/"/g, '""')}"`).join(",")
+      )
       .join("\n")}`;
 
     const element = document.createElement("a");
-    element.setAttribute("href", "data:text/csv;charset=utf-8," + encodeURIComponent(csvContent));
+    element.setAttribute(
+      "href",
+      "data:text/csv;charset=utf-8," + encodeURIComponent(csvContent)
+    );
     element.setAttribute("download", `order-${orderId}.csv`);
     element.style.display = "none";
     document.body.appendChild(element);
     element.click();
     document.body.removeChild(element);
-    toast.success("Đã tải file Excel", {
-      description: `order-${orderId}.csv`,
-    });
+    toast.success(`Đã tải xuống tệp order-${orderId}.csv`);
   };
 
-  const getStatusColor = (status: string) => {
+  const renderStatusBadge = (status: string) => {
     switch (status) {
       case "completed":
-        return "bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400";
+        return <Badge variant="success">Hoàn thành</Badge>;
       case "pending":
-        return "bg-yellow-100 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-400";
-      case "cancelled":
-        return "bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400";
+        return <Badge variant="warning">Chờ xử lý</Badge>;
       case "refunded":
-        return "bg-blue-100 dark:bg-blue-900/20 text-blue-700 dark:text-blue-400";
+        return <Badge variant="info">Đã hoàn tiền</Badge>;
       default:
-        return "bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300";
-    }
-  };
-
-  const getPaymentStatusColor = (status: string) => {
-    switch (status) {
-      case "paid":
-        return "bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400";
-      case "failed":
-        return "bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400";
-      default:
-        return "bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-300";
+        return <Badge variant="destructive">Đã hủy</Badge>;
     }
   };
 
   if (loading) {
     return (
-      <div className="p-4 lg:p-6 space-y-6 max-w-7xl mx-auto">
-        <div className="text-center py-12">
-          <p className="text-gray-500 dark:text-gray-400">Đang tải dữ liệu...</p>
+      <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
+        <Skeleton className="h-8 w-40" />
+        <Skeleton className="h-12 w-72" />
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+          <Skeleton className="h-80 w-full rounded-xl" />
+          <Skeleton className="h-96 w-full rounded-xl lg:col-span-2" />
         </div>
       </div>
     );
@@ -248,322 +238,273 @@ function AdminOrderDetailContent() {
 
   if (!order) {
     return (
-      <div className="p-4 lg:p-6 space-y-6 max-w-7xl mx-auto">
-        <div className="text-center py-12">
-          <p className="text-red-500 dark:text-red-400">Không tìm thấy order</p>
-        </div>
+      <div className="mx-auto max-w-xl p-6 py-16">
+        <EmptyState
+          title="Không tìm thấy đơn hàng"
+          description="Mã đơn hàng không tồn tại hoặc đã bị xóa khỏi hệ thống."
+          action={
+            <Button variant="outline" asChild>
+              <Link href="/admin?tab=orders">Quay lại danh sách đơn</Link>
+            </Button>
+          }
+        />
       </div>
     );
   }
 
   return (
-    <div className="p-4 lg:p-6 space-y-6 max-w-7xl mx-auto">
-      {/* Breadcrumb */}
-      <Link
-        href="/admin"
-        className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
-      >
-        <ChevronLeft className="w-4 h-4" />
-        Quay lại
-      </Link>
+    <div className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
+      {/* Top Bar */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <Link
+            href="/admin?tab=orders"
+            className="inline-flex items-center gap-1 text-xs font-medium text-[#475569] hover:text-[#059669]"
+          >
+            <ChevronLeft className="size-4" strokeWidth={1.75} />
+            Quay lại Đơn tài khoản
+          </Link>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+            <h1 className="font-mono text-xl font-bold tabular-nums text-[#0F172A]">
+              Đơn hàng #{order._id.slice(-8).toUpperCase()}
+            </h1>
+            {renderStatusBadge(order.status)}
+            <Badge
+              variant={order.paymentStatus === "paid" ? "success" : "destructive"}
+            >
+              {order.paymentStatus === "paid" ? "Đã thanh toán" : "Thanh toán lỗi"}
+            </Badge>
+          </div>
+        </div>
 
-      {/* Header */}
-      <div>
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-white mb-2">
-          Chi tiết Order #{order._id.slice(-8).toUpperCase()}
-        </h1>
-        <p className="text-gray-600 dark:text-gray-400">
-          Ngày tạo: {new Date(order.createdAt).toLocaleString("vi-VN")}
-        </p>
+        <div className="flex items-center gap-1.5 font-mono text-xs tabular-nums text-[#64748B]">
+          <Clock className="size-3.5" strokeWidth={1.75} />
+          <span>Tạo lúc: {new Date(order.createdAt).toLocaleString("vi-VN")}</span>
+        </div>
       </div>
 
-      {/* Two-column layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Column - User Info */}
-        <div className="lg:col-span-1 space-y-6">
-          {/* User Card */}
-          <div className="bg-white dark:bg-slate-900 rounded-lg shadow-sm border border-gray-200 dark:border-slate-700 p-6">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-              Thông tin khách hàng
+      {/* Main Two-Column Grid */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
+        {/* Left: Customer & Payment Metadata */}
+        <div className="space-y-5 lg:col-span-1">
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-3">
+            <h2 className="border-b border-[#E2E8F0] pb-2.5 text-sm font-semibold text-[#0F172A]">
+              Thông tin khách mua
             </h2>
-            <div className="space-y-3">
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Tên</p>
-                <p className="text-sm font-medium text-gray-900 dark:text-white">
+            <div className="space-y-2.5 text-xs">
+              <div className="flex justify-between gap-2">
+                <span className="text-[#64748B]">Họ tên</span>
+                <span className="font-medium text-[#0F172A] text-right">
                   {order.userId?.fullName || order.userId?.username || "N/A"}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Email</p>
-                <p className="text-sm font-medium text-gray-900 dark:text-white break-all">
-                  {order.userId?.email || "N/A"}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Số điện thoại</p>
-                <p className="text-sm font-medium text-gray-900 dark:text-white">
-                  {order.userId?.phone || "N/A"}
-                </p>
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Username</p>
-                <p className="text-sm font-medium text-gray-900 dark:text-white">
-                  {order.userId?.username || "N/A"}
-                </p>
-              </div>
-              <hr className="border-gray-200 dark:border-slate-700 my-3" />
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Trạng thái</p>
-                <span
-                  className={`inline-block mt-1 px-2 py-1 rounded text-xs font-medium ${
-                    order.userId?.status === "active"
-                      ? "bg-green-100 dark:bg-green-900/20 text-green-700 dark:text-green-400"
-                      : "bg-red-100 dark:bg-red-900/20 text-red-700 dark:text-red-400"
-                  }`}
-                >
-                  {order.userId?.status === "active" ? "Hoạt động" : "Đã khóa"}
                 </span>
               </div>
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Số dư ví</p>
-                <p className="text-sm font-semibold text-blue-600 dark:text-blue-400">
-                  {(order.userId?.balance || 0).toLocaleString("vi-VN")} đ
-                </p>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#64748B]">Email</span>
+                <span className="font-medium text-[#0F172A] text-right break-all">
+                  {order.userId?.email || "N/A"}
+                </span>
               </div>
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Tổng chi tiêu</p>
-                <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                  {(order.userId?.totalSpent || 0).toLocaleString("vi-VN")} đ
-                </p>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#64748B]">Số điện thoại</span>
+                <span className="font-mono tabular-nums text-[#0F172A]">
+                  {order.userId?.phone || "—"}
+                </span>
               </div>
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Tổng đơn hàng</p>
-                <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                  {order.userId?.totalPurchased || 0}
-                </p>
+              <div className="flex justify-between gap-2">
+                <span className="text-[#64748B]">Trạng thái TK</span>
+                <Badge
+                  variant={
+                    order.userId?.status === "active" ? "success" : "destructive"
+                  }
+                >
+                  {order.userId?.status === "active" ? "Hoạt động" : "Đã khóa"}
+                </Badge>
               </div>
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Ngày tham gia</p>
-                <p className="text-sm font-medium text-gray-900 dark:text-white">
-                  {order.userId?.createdAt
-                    ? new Date(order.userId.createdAt).toLocaleDateString("vi-VN")
-                    : "N/A"}
-                </p>
+              <div className="border-t border-[#E2E8F0] pt-2.5 space-y-2">
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#64748B]">Số dư ví hiện tại</span>
+                  <span className="font-mono font-semibold tabular-nums text-[#059669]">
+                    {(order.userId?.balance || 0).toLocaleString("vi-VN")}đ
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#64748B]">Tổng chi tiêu</span>
+                  <span className="font-mono font-medium tabular-nums text-[#0F172A]">
+                    {(order.userId?.totalSpent || 0).toLocaleString("vi-VN")}đ
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#64748B]">Tổng đơn đã mua</span>
+                  <span className="font-mono tabular-nums text-[#0F172A]">
+                    {order.userId?.totalPurchased || 0}
+                  </span>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Order Status Card */}
-          <div className="bg-white dark:bg-slate-900 rounded-lg shadow-sm border border-gray-200 dark:border-slate-700 p-6">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-              Trạng thái đơn hàng
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-2.5 text-xs">
+            <h2 className="border-b border-[#E2E8F0] pb-2.5 text-sm font-semibold text-[#0F172A]">
+              Đối soát thanh toán
             </h2>
-            <div className="space-y-3">
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Trạng thái</p>
-                <span className={`inline-block mt-1 px-2 py-1 rounded text-xs font-medium ${getStatusColor(order.status)}`}>
-                  {order.status}
-                </span>
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Trạng thái thanh toán</p>
-                <span className={`inline-block mt-1 px-2 py-1 rounded text-xs font-medium ${getPaymentStatusColor(order.paymentStatus)}`}>
-                  {order.paymentStatus === "paid" ? "Đã thanh toán" : "Thanh toán thất bại"}
-                </span>
-              </div>
-              <div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Phương thức</p>
-                <p className="text-sm font-medium text-gray-900 dark:text-white">
-                  {order.paymentMethod === "wallet" ? "Ví điện tử" : order.paymentMethod || "N/A"}
-                </p>
-              </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-[#64748B]">Phương thức</span>
+              <span className="font-medium text-[#0F172A]">
+                {order.paymentMethod === "wallet"
+                  ? "Số dư ví nội bộ"
+                  : order.paymentMethod || "Ví nội bộ"}
+              </span>
+            </div>
+            <div className="flex justify-between gap-2">
+              <span className="text-[#64748B]">Cập nhật cuối</span>
+              <span className="font-mono tabular-nums text-[#475569]">
+                {new Date(order.updatedAt).toLocaleString("vi-VN")}
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Right Column - Product & Accounts */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Product Card */}
-          <div className="bg-white dark:bg-slate-900 rounded-lg shadow-sm border border-gray-200 dark:border-slate-700 p-6">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-              Thông tin sản phẩm
-            </h2>
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Sản phẩm</p>
-                  <p className="text-sm font-medium text-gray-900 dark:text-white">
-                    {order.productId.title}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Nền tảng</p>
-                  <p className="text-sm font-medium text-gray-900 dark:text-white">
-                    {order.productId.platform}
-                  </p>
-                </div>
+        {/* Right: Product Summary & Exported Credentials */}
+        <div className="space-y-5 lg:col-span-2">
+          {/* Product Summary */}
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-[#E2E8F0] pb-3">
+              <div>
+                <Badge variant="outline" className="mb-1.5 capitalize">
+                  {order.productId?.platform || "N/A"}
+                </Badge>
+                <h2 className="text-base font-semibold text-[#0F172A]">
+                  {order.productId?.title || "Sản phẩm không xác định"}
+                </h2>
               </div>
-              <div className="grid grid-cols-3 gap-4">
-                <div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Số lượng</p>
-                  <p className="text-lg font-semibold text-gray-900 dark:text-white">
-                    {order.quantity}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Giá đơn vị</p>
-                  <p className="text-lg font-semibold text-gray-900 dark:text-white">
-                    {order.productId.price.toLocaleString("vi-VN")} đ
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Tổng tiền</p>
-                  <p className="text-lg font-semibold text-green-600 dark:text-green-400">
-                    {order.totalPrice.toLocaleString("vi-VN")} đ
-                  </p>
-                </div>
-              </div>
-              {order.notes && (
-                <div>
-                  <p className="text-xs text-gray-500 dark:text-gray-400 uppercase">Ghi chú</p>
-                  <p className="text-sm text-gray-900 dark:text-white bg-gray-100 dark:bg-slate-800 p-2 rounded">
-                    {order.notes}
-                  </p>
-                </div>
-              )}
             </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <p className="text-xs text-[#64748B]">Số lượng mua</p>
+                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#0F172A]">
+                  {order.quantity}
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-[#64748B]">Đơn giá</p>
+                <p className="mt-1 font-mono text-lg font-semibold tabular-nums text-[#0F172A]">
+                  {(order.productId?.price || 0).toLocaleString("vi-VN")}đ
+                </p>
+              </div>
+              <div>
+                <p className="text-xs text-[#64748B]">Tổng thanh toán</p>
+                <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#059669]">
+                  {order.totalPrice.toLocaleString("vi-VN")}đ
+                </p>
+              </div>
+            </div>
+
+            {order.notes && (
+              <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3 text-xs text-[#475569]">
+                <strong className="text-[#0F172A]">Ghi chú đơn: </strong>
+                {order.notes}
+              </div>
+            )}
           </div>
 
-          {/* Accounts Card */}
+          {/* Exported Credentials */}
           {order.accounts && order.accounts.length > 0 && (
-            <div className="bg-white dark:bg-slate-900 rounded-lg shadow-sm border border-gray-200 dark:border-slate-700 p-6">
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-                  Tài khoản ({order.accounts.length})
-                </h2>
-                <div className="flex gap-2">
-                  <button
-                    onClick={copyAllAccounts}
-                    className="inline-flex items-center gap-2 px-3 py-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-lg font-medium text-sm transition-all border border-blue-700 dark:border-blue-500"
-                    title="Sao chép tất cả"
-                  >
-                    <Copy size={16} />
-                    Sao chép
-                  </button>
-                  <button
-                    onClick={downloadTxt}
-                    className="inline-flex items-center gap-2 px-3 py-2 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white rounded-lg font-medium text-sm transition-all border border-red-700 dark:border-red-500"
-                    title="Tải TXT"
-                  >
-                    <Download size={16} />
-                    TXT
-                  </button>
-                  <button
-                    onClick={downloadExcel}
-                    className="inline-flex items-center gap-2 px-3 py-2 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white rounded-lg font-medium text-sm transition-all border border-green-700 dark:border-green-500"
-                    title="Tải Excel"
-                  >
-                    <Download size={16} />
-                    Excel
-                  </button>
+            <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
+              <div className="flex flex-col gap-3 border-b border-[#E2E8F0] px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#0F172A]">
+                    Danh sách tài khoản đã xuất (
+                    <span className="font-mono tabular-nums">
+                      {order.accounts.length}
+                    </span>
+                    )
+                  </h2>
+                  <p className="text-xs text-[#64748B]">
+                    Sao chép từng dòng hoặc tải xuống toàn bộ dữ liệu bàn giao
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" onClick={copyAllAccounts}>
+                    <Copy className="size-3.5" strokeWidth={1.75} />
+                    Sao chép tất cả
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={downloadTxt}>
+                    <Download className="size-3.5" strokeWidth={1.75} />
+                    Tải .TXT
+                  </Button>
+                  <Button variant="outline" size="sm" onClick={downloadExcel}>
+                    <Download className="size-3.5" strokeWidth={1.75} />
+                    Tải .CSV
+                  </Button>
                 </div>
               </div>
 
-              <div className="space-y-3 max-h-96 overflow-y-auto">
+              <div className="max-h-[460px] divide-y divide-[#E2E8F0] overflow-y-auto">
                 {order.accounts.map((acc, idx) => {
-                  const cookie = acc.additionalInfo?.extra1 || 'N/A';
-                  const extra1 = acc.additionalInfo?.extra2 || 'N/A';
-                  const extra2 = acc.additionalInfo?.extra_data || 'N/A';
+                  const cookie = acc.additionalInfo?.extra1 || "N/A";
+                  const extra1 = acc.additionalInfo?.extra2 || "N/A";
+                  const extra2 = acc.additionalInfo?.extra_data || "N/A";
+                  const rawLine = formatRawLine(acc);
+
+                  const fields = [
+                    { label: "Tài khoản", val: acc.username },
+                    { label: "Mật khẩu", val: acc.password },
+                    { label: "Email", val: acc.email },
+                    { label: "Pass Email", val: acc.emailPassword },
+                    { label: "SĐT", val: acc.phone },
+                    { label: "Cookie / Token", val: cookie, wide: true },
+                    { label: "Thông tin thêm 1", val: extra1 },
+                    { label: "Thông tin thêm 2", val: extra2 },
+                  ].filter(
+                    (f) => f.val && f.val !== "N/A" && f.val !== "null"
+                  );
 
                   return (
-                    <div
-                      key={idx}
-                      className="bg-gray-50 dark:bg-slate-800 border border-gray-200 dark:border-slate-700 p-4 rounded"
-                    >
-                      <div className="flex justify-between items-start mb-3">
-                        <p className="text-sm font-semibold text-gray-900 dark:text-white">
+                    <div key={idx} className="p-4 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
                           Tài khoản #{idx + 1}
-                        </p>
-                        <button
-                          onClick={() => {
-                            const rawData = acc.raw || [
-                              acc.username,
-                              acc.password,
-                              acc.phone,
-                              acc.email,
-                              acc.emailPassword,
-                              cookie,
-                              extra1
-                            ].map(p => (p && p !== 'N/A') ? p : '').filter(Boolean).join("|");
-                            copyToClipboard(rawData);
-                          }}
-                          className="p-1 text-blue-600 hover:bg-blue-100 dark:hover:bg-slate-700 rounded transition"
-                          title="Sao chép"
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() =>
+                            copyToClipboard(rawLine, `tài khoản #${idx + 1}`)
+                          }
                         >
-                          <Copy size={16} />
-                        </button>
+                          <Copy className="size-3.5" strokeWidth={1.75} />
+                          Chép dòng
+                        </Button>
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                        <div className="bg-white dark:bg-slate-900 p-2 rounded">
-                          <p className="text-gray-500 dark:text-gray-400 font-semibold">Username</p>
-                          <p className="font-mono text-gray-900 dark:text-white break-all bg-gray-50 dark:bg-slate-950 p-1 rounded mt-1">
-                            {acc.username || 'N/A'}
-                          </p>
-                        </div>
-                        <div className="bg-white dark:bg-slate-900 p-2 rounded">
-                          <p className="text-gray-500 dark:text-gray-400 font-semibold">Password</p>
-                          <p className="font-mono text-gray-900 dark:text-white break-all bg-gray-50 dark:bg-slate-950 p-1 rounded mt-1">
-                            {acc.password || 'N/A'}
-                          </p>
-                        </div>
-                        {acc.email && acc.email !== 'N/A' && (
-                          <div className="bg-white dark:bg-slate-900 p-2 rounded">
-                            <p className="text-gray-500 dark:text-gray-400 font-semibold">Email</p>
-                            <p className="font-mono text-gray-900 dark:text-white break-all bg-gray-50 dark:bg-slate-950 p-1 rounded mt-1">
-                              {acc.email}
-                            </p>
+
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {fields.map((f) => (
+                          <div
+                            key={f.label}
+                            className={`flex items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs ${
+                              f.wide ? "sm:col-span-2" : ""
+                            }`}
+                          >
+                            <div className="min-w-0 flex-1">
+                              <span className="block text-[11px] text-[#64748B]">
+                                {f.label}
+                              </span>
+                              <span className="block truncate font-mono text-xs text-[#0F172A]">
+                                {f.val}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => copyToClipboard(f.val!, f.label)}
+                              className="shrink-0 rounded p-1 text-[#64748B] hover:bg-white hover:text-[#059669]"
+                              title={`Sao chép ${f.label}`}
+                            >
+                              <Copy className="size-3.5" strokeWidth={1.75} />
+                            </button>
                           </div>
-                        )}
-                        {acc.emailPassword && acc.emailPassword !== 'N/A' && (
-                          <div className="bg-white dark:bg-slate-900 p-2 rounded">
-                            <p className="text-gray-500 dark:text-gray-400 font-semibold">Pass Email</p>
-                            <p className="font-mono text-gray-900 dark:text-white break-all bg-gray-50 dark:bg-slate-950 p-1 rounded mt-1">
-                              {acc.emailPassword}
-                            </p>
-                          </div>
-                        )}
-                        {acc.phone && acc.phone !== 'N/A' && (
-                          <div className="bg-white dark:bg-slate-900 p-2 rounded">
-                            <p className="text-gray-500 dark:text-gray-400 font-semibold">Phone</p>
-                            <p className="font-mono text-gray-900 dark:text-white break-all bg-gray-50 dark:bg-slate-950 p-1 rounded mt-1">
-                              {acc.phone}
-                            </p>
-                          </div>
-                        )}
-                        {cookie !== 'N/A' && cookie !== 'null' && cookie !== '' && (
-                          <div className="bg-white dark:bg-slate-900 p-2 rounded md:col-span-2">
-                            <p className="text-gray-500 dark:text-gray-400 font-semibold">Cookie / Token</p>
-                            <p className="font-mono text-gray-900 dark:text-white break-all bg-gray-50 dark:bg-slate-950 p-1 rounded mt-1 max-h-20 overflow-y-auto">
-                              {cookie}
-                            </p>
-                          </div>
-                        )}
-                        {extra1 !== 'N/A' && extra1 !== 'null' && extra1 !== '' && (
-                          <div className="bg-white dark:bg-slate-900 p-2 rounded">
-                            <p className="text-gray-500 dark:text-gray-400 font-semibold">Thông tin thêm 1</p>
-                            <p className="font-mono text-gray-900 dark:text-white break-all bg-gray-50 dark:bg-slate-950 p-1 rounded mt-1">
-                              {extra1}
-                            </p>
-                          </div>
-                        )}
-                        {extra2 !== 'N/A' && extra2 !== 'null' && extra2 !== '' && (
-                          <div className="bg-white dark:bg-slate-900 p-2 rounded">
-                            <p className="text-gray-500 dark:text-gray-400 font-semibold">Thông tin thêm 2</p>
-                            <p className="font-mono text-gray-900 dark:text-white break-all bg-gray-50 dark:bg-slate-950 p-1 rounded mt-1 max-h-20 overflow-y-auto">
-                              {extra2}
-                            </p>
-                          </div>
-                        )}
+                        ))}
                       </div>
                     </div>
                   );
@@ -571,16 +512,6 @@ function AdminOrderDetailContent() {
               </div>
             </div>
           )}
-
-          {/* Info Box */}
-          <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-800 rounded-lg p-4 flex gap-3">
-            <AlertCircle size={20} className="text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-            <div className="text-sm text-blue-800 dark:text-blue-300">
-              <p className="font-medium mb-1">Thông tin đơn hàng</p>
-              <p>Order được tạo lúc {new Date(order.createdAt).toLocaleString("vi-VN")}</p>
-              <p>Cập nhật lần cuối lúc {new Date(order.updatedAt).toLocaleString("vi-VN")}</p>
-            </div>
-          </div>
         </div>
       </div>
     </div>

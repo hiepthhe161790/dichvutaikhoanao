@@ -4,27 +4,34 @@ interface StatCardProps {
   icon: React.ReactNode;
   title: string;
   value: string;
-  subtitle: string;
-  color: string;
-  bgColor: string;
+  subtitle?: string;
+  color?: string;
+  bgColor?: string;
 }
 
-export function StatCard({ icon, title, value, subtitle, color, bgColor }: StatCardProps) {
+export function StatCard({
+  icon,
+  title,
+  value,
+  subtitle,
+  color = "text-[#0F172A]",
+  bgColor = "bg-[#F8FAFC] border-[#E2E8F0]",
+}: StatCardProps) {
   return (
-    <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 p-6 hover:shadow-xl transition-all duration-300 group">
-      <div className="flex items-start justify-between">
-        <div className="flex-1">
-          <p className="text-sm text-gray-600 dark:text-gray-400 mb-2 font-medium">
-            {title}
-          </p>
-          <p className={`text-gray-900 dark:text-gray-100 mb-2 text-3xl font-bold ${color}`}>
+    <div className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs font-medium text-[#64748B]">{title}</p>
+          <p className={`mt-1.5 font-mono text-2xl font-bold tabular-nums tracking-tight ${color}`}>
             {value}
           </p>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            {subtitle}
-          </p>
+          {subtitle && (
+            <p className="mt-1 truncate text-xs text-[#64748B]">{subtitle}</p>
+          )}
         </div>
-        <div className={`${bgColor} p-4 rounded-2xl shadow-lg group-hover:scale-110 transition-transform`}>
+        <div
+          className={`flex size-9 shrink-0 items-center justify-center rounded-lg border ${bgColor}`}
+        >
           {icon}
         </div>
       </div>

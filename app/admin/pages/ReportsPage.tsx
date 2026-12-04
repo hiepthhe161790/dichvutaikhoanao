@@ -1,7 +1,32 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
+import {
+  LineChart,
+  Line,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  Legend,
+  ResponsiveContainer,
+} from "recharts";
+import { AlertCircle, Filter, Users } from "lucide-react";
+import { Button } from "@/app/components/ui/button";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/app/components/ui/table";
 
 interface ReportsData {
   monthlyRevenue: Array<{ month: string; revenue: number }>;
@@ -38,20 +63,20 @@ export function ReportsPage() {
   const fetchReports = async (selectedMonth: number, selectedYear: number) => {
     try {
       setLoading(true);
+      setError(null);
       const response = await fetch(
         `/api/admin/reports?month=${selectedMonth}&year=${selectedYear}`,
-        { credentials: 'include' }
+        { credentials: "include" }
       );
 
       if (!response.ok) {
-        throw new Error('Failed to fetch reports data');
+        throw new Error("Không thể tải dữ liệu báo cáo");
       }
 
       const result = await response.json();
       setReportsData(result.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unknown error');
-      console.error('Reports fetch error:', err);
+      setError(err instanceof Error ? err.message : "Lỗi không xác định");
     } finally {
       setLoading(false);
     }
@@ -65,46 +90,60 @@ export function ReportsPage() {
     fetchReports(month, year);
   };
 
-  // Top users by balance
   const topUsers = reportsData?.topUsers || [];
 
   if (loading && !reportsData) {
     return (
-      <div className="space-y-6">
-        <div className="bg-gray-200 dark:bg-slate-700 rounded-2xl h-32 animate-pulse" />
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {[...Array(2)].map((_, i) => (
-            <div key={i} className="bg-gray-200 dark:bg-slate-700 rounded-2xl h-80 animate-pulse" />
-          ))}
+      <div className="space-y-5">
+        <Skeleton className="h-20 w-full rounded-xl" />
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+          <Skeleton className="h-80 w-full rounded-xl" />
+          <Skeleton className="h-80 w-full rounded-xl" />
         </div>
+        <Skeleton className="h-72 w-full rounded-xl" />
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
-        <p className="text-red-600 dark:text-red-400">Error: {error}</p>
+      <div className="flex items-center gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-sm text-[#DC2626]">
+        <AlertCircle className="size-4 shrink-0" strokeWidth={1.75} />
+        <span>{error}</span>
       </div>
     );
   }
+
   return (
-    <div className="space-y-6">
-      {/* Filter Section */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 p-6">
-        <h3 className="text-gray-900 dark:text-white mb-4">Bộ lọc báo cáo</h3>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+    <div className="space-y-5">
+      {/* Compact Filter Bar */}
+      <div className="flex flex-col gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-[#0F172A]">
+            Kỳ báo cáo doanh thu & giao dịch
+          </h2>
+          <p className="text-xs text-[#64748B]">
+            Đối soát lưu lượng tiền nạp và chi tiêu theo tháng
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-2.5">
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <label className="mb-1 block text-xs font-medium text-[#475569]">
               Tháng
             </label>
             <select
               value={month}
-              onChange={(e) => setMonth(parseInt(e.target.value))}
-              className="w-full px-4 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              onChange={(e) => setMonth(parseInt(e.target.value, 10))}
+              className="flex h-9 rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#059669] focus:ring-2 focus:ring-[#059669]/20"
             >
               {Array.from(
-                { length: year === new Date().getFullYear() ? new Date().getMonth() + 1 : 12 },
+                {
+                  length:
+                    year === new Date().getFullYear()
+                      ? new Date().getMonth() + 1
+                      : 12,
+                },
                 (_, i) => i + 1
               ).map((m) => (
                 <option key={m} value={m}>
@@ -113,77 +152,129 @@ export function ReportsPage() {
               ))}
             </select>
           </div>
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+            <label className="mb-1 block text-xs font-medium text-[#475569]">
               Năm
             </label>
             <select
               value={year}
               onChange={(e) => {
-                const newYear = parseInt(e.target.value);
+                const newYear = parseInt(e.target.value, 10);
                 setYear(newYear);
-                if (newYear === new Date().getFullYear() && month > new Date().getMonth() + 1) {
+                if (
+                  newYear === new Date().getFullYear() &&
+                  month > new Date().getMonth() + 1
+                ) {
                   setMonth(new Date().getMonth() + 1);
                 }
               }}
-              className="w-full px-4 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="flex h-9 rounded-lg border border-[#E2E8F0] bg-white px-3 font-mono text-sm tabular-nums text-[#0F172A] outline-none focus:border-[#059669] focus:ring-2 focus:ring-[#059669]/20"
             >
-              {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
+              {Array.from({ length: 5 }, (_, i) => new Date().getFullYear() - i).map(
+                (y) => (
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
+                )
+              )}
             </select>
           </div>
-          <div className="flex items-end">
-            <button
-              onClick={handleApplyFilter}
-              disabled={loading}
-              className="w-full px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-lg hover:shadow-lg transition-all font-medium disabled:opacity-50"
-            >
-              {loading ? 'Đang tải...' : 'Áp dụng lọc'}
-            </button>
-          </div>
+
+          <Button onClick={handleApplyFilter} loading={loading}>
+            <Filter className="size-4" strokeWidth={1.75} />
+            Áp dụng lọc
+          </Button>
         </div>
       </div>
 
-      {/* Charts Section */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Revenue Line Chart */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 p-6">
-          <h3 className="text-gray-900 dark:text-white mb-4">Doanh thu theo tháng</h3>
-          {reportsData?.monthlyRevenue ? (
-            <ResponsiveContainer width="100%" height={300}>
+      {/* Monthly KPI Summary if present */}
+      {reportsData?.monthlyStats && (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-3">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
+              Doanh thu T{reportsData.monthlyStats.month}/{reportsData.monthlyStats.year}
+            </p>
+            <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#059669]">
+              {(reportsData.monthlyStats.totalRevenue || 0).toLocaleString("vi-VN")}đ
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-3">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
+              Khuyến mãi đã cấp
+            </p>
+            <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#0F172A]">
+              {(reportsData.monthlyStats.totalBonus || 0).toLocaleString("vi-VN")}đ
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-3">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
+              Giao dịch hoàn tất
+            </p>
+            <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#0F172A]">
+              {(reportsData.monthlyStats.completed || 0).toLocaleString("vi-VN")}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-3">
+            <p className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
+              Tổng giao dịch kỳ
+            </p>
+            <p className="mt-1 font-mono text-lg font-bold tabular-nums text-[#0F172A]">
+              {(reportsData.monthlyStats.total || 0).toLocaleString("vi-VN")}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Charts */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        <div className="rounded-xl border border-[#E2E8F0] bg-white p-5">
+          <h3 className="mb-4 text-sm font-semibold text-[#0F172A]">
+            Biến động doanh thu theo tháng
+          </h3>
+          {reportsData?.monthlyRevenue && reportsData.monthlyRevenue.length > 0 ? (
+            <ResponsiveContainer width="100%" height={280}>
               <LineChart data={reportsData.monthlyRevenue}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#374151" />
-                <XAxis dataKey="month" stroke="#9ca3af" />
-                <YAxis stroke="#9ca3af" />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+                <XAxis dataKey="month" stroke="#64748B" fontSize={12} />
+                <YAxis stroke="#64748B" fontSize={12} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "#1e293b",
-                    border: "1px solid #334155",
+                    backgroundColor: "#FFFFFF",
+                    border: "1px solid #E2E8F0",
                     borderRadius: "8px",
+                    fontSize: "12px",
+                    color: "#0F172A",
                   }}
-                  formatter={(value: any) => value.toLocaleString('vi-VN')}
+                  formatter={(value: any) =>
+                    `${Number(value || 0).toLocaleString("vi-VN")}đ`
+                  }
                 />
-                <Legend />
+                <Legend wrapperStyle={{ fontSize: "12px" }} />
                 <Line
                   type="monotone"
                   dataKey="revenue"
-                  stroke="#3b82f6"
-                  strokeWidth={3}
+                  stroke="#059669"
+                  strokeWidth={2.5}
+                  dot={{ r: 3, fill: "#059669" }}
                   name="Doanh thu (VNĐ)"
                 />
               </LineChart>
             </ResponsiveContainer>
-          ) : null}
+          ) : (
+            <div className="flex h-[280px] items-center justify-center text-xs text-[#64748B]">
+              Chưa có dữ liệu biểu đồ doanh thu
+            </div>
+          )}
         </div>
 
-        {/* Transaction Types Pie Chart */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 p-6">
-          <h3 className="text-gray-900 dark:text-white mb-4">Giao dịch theo loại</h3>
-          {reportsData?.transactionsByType && reportsData.transactionsByType.length > 0 ? (
-            <ResponsiveContainer width="100%" height={300}>
+        <div className="rounded-xl border border-[#E2E8F0] bg-white p-5">
+          <h3 className="mb-4 text-sm font-semibold text-[#0F172A]">
+            Tỷ trọng trạng thái giao dịch
+          </h3>
+          {reportsData?.transactionsByType &&
+          reportsData.transactionsByType.length > 0 ? (
+            <ResponsiveContainer width="100%" height={280}>
               <PieChart>
                 <Pie
                   data={reportsData.transactionsByType}
@@ -191,94 +282,105 @@ export function ReportsPage() {
                   cy="50%"
                   labelLine={false}
                   label={({ name, value }) => `${name}: ${value}`}
-                  outerRadius={100}
-                  fill="#8884d8"
+                  outerRadius={95}
                   dataKey="value"
                 >
                   {reportsData.transactionsByType.map((entry: any, index: number) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
+                    <Cell key={`cell-${index}`} fill={entry.color || "#059669"} />
                   ))}
                 </Pie>
-                <Tooltip />
+                <Tooltip
+                  contentStyle={{
+                    backgroundColor: "#FFFFFF",
+                    border: "1px solid #E2E8F0",
+                    borderRadius: "8px",
+                    fontSize: "12px",
+                  }}
+                />
               </PieChart>
             </ResponsiveContainer>
-          ) : null}
+          ) : (
+            <div className="flex h-[280px] items-center justify-center text-xs text-[#64748B]">
+              Chưa có dữ liệu phân loại giao dịch
+            </div>
+          )}
         </div>
       </div>
 
       {/* Top Users Table */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 overflow-hidden">
-        <div className="p-6 border-b border-gray-200 dark:border-slate-700">
-          <h3 className="text-gray-900 dark:text-white">Top người dùng giao dịch nhiều nhất</h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Xếp hạng theo số dư tài khoản
+      <div className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
+        <div className="border-b border-[#E2E8F0] px-5 py-3.5">
+          <h3 className="text-sm font-semibold text-[#0F172A]">
+            Top người dùng theo số dư & chi tiêu
+          </h3>
+          <p className="text-xs text-[#64748B]">
+            Danh sách 10 tài khoản có số dư ví cao nhất hiện tại
           </p>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-              <tr>
-                <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Hạng
-                </th>
-                <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Email
-                </th>
-                <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Username
-                </th>
-                <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Số dư
-                </th>
-                <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Tổng chi tiêu
-                </th>
-                <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Vai trò
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
-              {topUsers.slice(0, 10).map((user: any, index: number) => (
-                <tr
-                  key={user.id}
-                  className="hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
-                >
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-2">
-                      <span className={`text-2xl ${index === 0 ? "text-yellow-500" :
-                          index === 1 ? "text-gray-400" :
-                            index === 2 ? "text-orange-500" : ""
-                        }`}>
-                        {index === 0 ? "🥇" : index === 1 ? "🥈" : index === 2 ? "🥉" : `#${index + 1}`}
-                      </span>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-gray-700 dark:text-gray-300">{user.email}</td>
-                  <td className="px-6 py-4">
-                    <span className="text-gray-900 dark:text-white font-medium">{user.username}</span>
-                  </td>
-                  <td className="px-6 py-4 text-center text-gray-900 dark:text-white font-bold">
-                    {user.balance.toLocaleString("vi-VN")} đ
-                  </td>
-                  <td className="px-6 py-4 text-center text-gray-700 dark:text-gray-300">
-                    {user.totalSpent.toLocaleString("vi-VN")} đ
-                  </td>
-                  <td className="px-6 py-4 text-center">
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium ${user.role === "admin"
-                        ? "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400"
-                        : user.role === "staff"
-                          ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400"
-                          : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
-                      }`}>
-                      {user.role.toUpperCase()}
+
+        {topUsers.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title="Chưa có dữ liệu xếp hạng"
+            description="Dữ liệu người dùng sẽ xuất hiện khi phát sinh giao dịch."
+            className="rounded-none border-0"
+          />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead className="w-20">Hạng</TableHead>
+                <TableHead>Email</TableHead>
+                <TableHead>Tên tài khoản</TableHead>
+                <TableHead className="text-right">Số dư ví</TableHead>
+                <TableHead className="text-right">Tổng chi tiêu</TableHead>
+                <TableHead className="text-center">Vai trò</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {topUsers.slice(0, 10).map((u, index) => (
+                <TableRow key={u.id}>
+                  <TableCell>
+                    <span
+                      className={`inline-flex h-6 min-w-7 items-center justify-center rounded-lg border px-1.5 font-mono text-xs font-semibold tabular-nums ${
+                        index === 0
+                          ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]"
+                          : index < 3
+                          ? "border-[#CBD5E1] bg-[#F8FAFC] text-[#0F172A]"
+                          : "border-transparent text-[#64748B]"
+                      }`}
+                    >
+                      #{index + 1}
                     </span>
-                  </td>
-                </tr>
+                  </TableCell>
+                  <TableCell className="text-[#475569]">{u.email}</TableCell>
+                  <TableCell className="font-medium text-[#0F172A]">
+                    {u.username}
+                  </TableCell>
+                  <TableCell className="text-right font-mono font-semibold tabular-nums text-[#059669]">
+                    {(u.balance || 0).toLocaleString("vi-VN")}đ
+                  </TableCell>
+                  <TableCell className="text-right font-mono tabular-nums text-[#0F172A]">
+                    {(u.totalSpent || 0).toLocaleString("vi-VN")}đ
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <Badge
+                      variant={
+                        u.role === "admin"
+                          ? "default"
+                          : u.role === "staff"
+                          ? "info"
+                          : "secondary"
+                      }
+                    >
+                      {u.role.toUpperCase()}
+                    </Badge>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </TableBody>
+          </Table>
+        )}
       </div>
     </div>
   );

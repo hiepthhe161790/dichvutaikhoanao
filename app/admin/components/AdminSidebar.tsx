@@ -2,55 +2,96 @@
 
 import { useState, useEffect } from "react";
 import {
-  HomeIcon,
-  UsersIcon,
-  ClipboardDocumentListIcon,
-  CreditCardIcon,
-  GiftIcon,
-  ChartBarIcon,
-  Cog6ToothIcon,
-  SparklesIcon,
-  ShoppingBagIcon,
-  KeyIcon,
-  ShoppingCartIcon,
-  QuestionMarkCircleIcon,
-  DocumentTextIcon,
-  ChatBubbleLeftRightIcon,
-  CurrencyDollarIcon,
-  BuildingLibraryIcon,
-  BanknotesIcon,
-  GlobeAltIcon,
-} from "@heroicons/react/24/outline";
-import { APP_NAME } from '@/constants/app';
+  LayoutDashboard,
+  BarChart3,
+  FolderTree,
+  Package,
+  KeyRound,
+  Globe,
+  ShoppingBag,
+  ListChecks,
+  Tags,
+  CreditCard,
+  Ticket,
+  Landmark,
+  Users,
+  MessageSquare,
+  FileText,
+  HelpCircle,
+  ShieldAlert,
+  Settings,
+  BookOpen,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X,
+  type LucideIcon,
+} from "lucide-react";
+import { APP_NAME } from "@/constants/app";
 import { useAuthContext } from "@/lib/context/AuthContext";
 import { hasPageAccess, Role } from "@/lib/config/permissions";
 
 interface MenuItem {
-  icon: any;
+  icon: LucideIcon;
   label: string;
   page: string;
 }
 
-const menuItems: MenuItem[] = [
-  { icon: HomeIcon, label: "Tổng quan", page: "dashboard" },
-  { icon: UsersIcon, label: "Người dùng", page: "users" },
-  { icon: GiftIcon, label: "Danh mục", page: "categories" },
-  { icon: ShoppingBagIcon, label: "Sản phẩm", page: "products" },
-  { icon: KeyIcon, label: "Kho tài khoản", page: "accounts" },
-  { icon: ShoppingCartIcon, label: "Đơn tài khoản", page: "orders" },
-  { icon: ClipboardDocumentListIcon, label: "Đơn dịch vụ", page: "service-orders" },
-  { icon: CurrencyDollarIcon, label: "Bảng giá dịch vụ", page: "service-pricing" },
-  { icon: CreditCardIcon, label: "Giao dịch nạp", page: "payments" },
-  { icon: BanknotesIcon, label: "Duyệt thẻ cào", page: "card-deposits" },
-  { icon: BuildingLibraryIcon, label: "Ngân hàng", page: "bank-accounts" },
-  { icon: GlobeAltIcon, label: "API Ngoài", page: "providers" },
-  { icon: ChatBubbleLeftRightIcon, label: "Hỗ trợ", page: "support" },
-  { icon: DocumentTextIcon, label: "Bài viết", page: "posts" },
-  { icon: QuestionMarkCircleIcon, label: "Câu hỏi thường gặp", page: "faq" },
-  { icon: ChartBarIcon, label: "Báo cáo", page: "reports" },
-  { icon: ClipboardDocumentListIcon, label: "Nhật ký hoạt động", page: "audit-logs" },
-  { icon: Cog6ToothIcon, label: "Cài đặt", page: "settings" },
-  { icon: DocumentTextIcon, label: "Hướng dẫn vận hành", page: "docs" },
+interface MenuGroup {
+  id: string;
+  title: string;
+  items: MenuItem[];
+}
+
+const MENU_GROUPS: MenuGroup[] = [
+  {
+    id: "overview",
+    title: "Tổng quan",
+    items: [
+      { icon: LayoutDashboard, label: "Tổng quan", page: "dashboard" },
+      { icon: BarChart3, label: "Báo cáo & Thống kê", page: "reports" },
+    ],
+  },
+  {
+    id: "catalog",
+    title: "Kho & Sản phẩm",
+    items: [
+      { icon: FolderTree, label: "Danh mục", page: "categories" },
+      { icon: Package, label: "Sản phẩm", page: "products" },
+      { icon: KeyRound, label: "Kho tài khoản", page: "accounts" },
+      { icon: Globe, label: "Nguồn API ngoài", page: "providers" },
+    ],
+  },
+  {
+    id: "orders",
+    title: "Đơn hàng & SMM",
+    items: [
+      { icon: ShoppingBag, label: "Đơn tài khoản", page: "orders" },
+      { icon: ListChecks, label: "Đơn dịch vụ", page: "service-orders" },
+      { icon: Tags, label: "Bảng giá dịch vụ", page: "service-pricing" },
+    ],
+  },
+  {
+    id: "finance",
+    title: "Tài chính & Đối soát",
+    items: [
+      { icon: CreditCard, label: "Giao dịch nạp", page: "payments" },
+      { icon: Ticket, label: "Duyệt thẻ cào", page: "card-deposits" },
+      { icon: Landmark, label: "Ngân hàng nhận", page: "bank-accounts" },
+    ],
+  },
+  {
+    id: "system",
+    title: "Nội dung & Hệ thống",
+    items: [
+      { icon: Users, label: "Người dùng", page: "users" },
+      { icon: MessageSquare, label: "Hỗ trợ khách hàng", page: "support" },
+      { icon: FileText, label: "Bài viết", page: "posts" },
+      { icon: HelpCircle, label: "Câu hỏi thường gặp", page: "faq" },
+      { icon: ShieldAlert, label: "Nhật ký hoạt động", page: "audit-logs" },
+      { icon: Settings, label: "Cài đặt hệ thống", page: "settings" },
+      { icon: BookOpen, label: "Hướng dẫn vận hành", page: "docs" },
+    ],
+  },
 ];
 
 interface AdminSidebarProps {
@@ -60,113 +101,199 @@ interface AdminSidebarProps {
   onClose: () => void;
 }
 
-export function AdminSidebar({ activePage, onNavigate, isOpen, onClose }: AdminSidebarProps) {
-  const { user } = useAuthContext();
-  const [isDesktop, setIsDesktop] = useState(false);
+const STORAGE_KEY = "admin_sidebar_collapsed";
 
-  const allowedItems = menuItems.filter(item => {
-    return hasPageAccess(user?.role as Role, item.page);
-  });
+export function AdminSidebar({
+  activePage,
+  onNavigate,
+  isOpen,
+  onClose,
+}: AdminSidebarProps) {
+  const { user } = useAuthContext();
+  const [isCollapsed, setIsCollapsed] = useState(false);
 
   useEffect(() => {
-    const checkDesktop = () => setIsDesktop(window.innerWidth >= 768);
-    checkDesktop();
-    window.addEventListener('resize', checkDesktop);
-    return () => window.removeEventListener('resize', checkDesktop);
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved === "1") setIsCollapsed(true);
+    } catch {
+      // ignore storage access issues
+    }
   }, []);
 
-  // Trên desktop luôn hiển thị, trên mobile chỉ hiển thị khi isOpen
-  const translateX = isDesktop || isOpen ? 'translateX(0)' : 'translateX(-100%)';
+  const toggleCollapse = () => {
+    setIsCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const visibleGroups = MENU_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter((item) =>
+      hasPageAccess(user?.role as Role, item.page)
+    ),
+  })).filter((group) => group.items.length > 0);
+
+  const renderNavContent = (collapsed: boolean, isMobile = false) => (
+    <>
+      {/* Brand Header */}
+      <div className="flex h-14 shrink-0 items-center justify-between border-b border-[#E2E8F0] px-3.5">
+        <button
+          type="button"
+          onClick={() => onNavigate("dashboard")}
+          className={`flex items-center gap-2.5 text-left outline-none ${
+            collapsed ? "mx-auto" : "min-w-0 flex-1"
+          }`}
+          title={`${APP_NAME} Backoffice`}
+        >
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC]">
+            <img
+              src="/logo.png"
+              alt={APP_NAME}
+              className="size-6 object-contain"
+            />
+          </div>
+          {!collapsed && (
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-[#0F172A]">
+                {APP_NAME}
+              </p>
+              <p className="truncate text-[11px] font-medium text-[#64748B]">
+                Quản trị vận hành
+              </p>
+            </div>
+          )}
+        </button>
+
+        {isMobile ? (
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex size-8 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+            aria-label="Đóng menu"
+          >
+            <X className="size-4" strokeWidth={1.75} />
+          </button>
+        ) : (
+          !collapsed && (
+            <button
+              type="button"
+              onClick={toggleCollapse}
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+              title="Thu gọn thanh bên"
+              aria-label="Thu gọn thanh bên"
+            >
+              <PanelLeftClose className="size-4" strokeWidth={1.75} />
+            </button>
+          )
+        )}
+      </div>
+
+      {/* Grouped Navigation */}
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3 scrollbar-thin">
+        <div className="space-y-4">
+          {visibleGroups.map((group) => (
+            <div key={group.id}>
+              {!collapsed ? (
+                <p className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                  {group.title}
+                </p>
+              ) : (
+                <div className="mx-2 my-1.5 h-px bg-[#E2E8F0]" />
+              )}
+              <ul className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activePage === item.page;
+
+                  return (
+                    <li key={item.page}>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(item.page)}
+                        title={collapsed ? item.label : undefined}
+                        className={`flex w-full items-center rounded-lg text-[13px] font-medium transition-colors duration-150 ${
+                          collapsed
+                            ? "justify-center px-2 py-2"
+                            : "gap-2.5 px-2.5 py-2"
+                        } ${
+                          isActive
+                            ? "bg-[#ECFDF5] text-[#059669]"
+                            : "text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+                        }`}
+                      >
+                        <Icon
+                          className={`size-4 shrink-0 ${
+                            isActive ? "text-[#059669]" : "text-[#64748B]"
+                          }`}
+                          strokeWidth={1.75}
+                        />
+                        {!collapsed && (
+                          <span className="truncate">{item.label}</span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
+      </nav>
+
+      {/* Footer / Expand Button */}
+      <div className="shrink-0 border-t border-[#E2E8F0] p-2.5">
+        {!isMobile && collapsed ? (
+          <button
+            type="button"
+            onClick={toggleCollapse}
+            className="flex w-full items-center justify-center rounded-lg py-2 text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+            title="Mở rộng thanh bên"
+            aria-label="Mở rộng thanh bên"
+          >
+            <PanelLeftOpen className="size-4" strokeWidth={1.75} />
+          </button>
+        ) : (
+          <div className="flex items-center justify-between px-2 py-1 text-[11px] text-[#64748B]">
+            <span className="truncate">© {new Date().getFullYear()} {APP_NAME}</span>
+            <span className="font-mono text-[10px] uppercase text-[#94A3B8]">
+              {user?.role === "staff" ? "STAFF" : "ADMIN"}
+            </span>
+          </div>
+        )}
+      </div>
+    </>
+  );
 
   return (
     <>
-      {/* Mobile Overlay */}
-      {isOpen && !isDesktop && (
-        <div 
-          className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 md:hidden transition-opacity"
-          onClick={onClose}
-        />
-      )}
-
-      {/* Sidebar - dùng inline style để tránh CSS specificity conflict với Tailwind */}
-      <aside 
-        className="fixed top-0 left-0 h-full w-64 bg-white dark:bg-slate-900 border-r border-gray-200 dark:border-slate-700 shadow-lg z-50 flex flex-col transition-transform duration-300 ease-in-out"
-        style={{ transform: translateX }}
+      {/* Desktop Collapsible Rail */}
+      <aside
+        className={`hidden md:flex md:h-screen md:shrink-0 md:flex-col border-r border-[#E2E8F0] bg-white transition-[width] duration-200 ${
+          isCollapsed ? "md:w-16" : "md:w-60"
+        }`}
       >
-      {/* Logo */}
-      <div className="p-6 border-b border-gray-200 dark:border-slate-700">
-        <div onClick={() => onNavigate("dashboard")} className="flex items-center gap-3 group cursor-pointer">
-          <div className="relative">
-            <div className="absolute inset-0 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl blur opacity-20 group-hover:opacity-40 transition-opacity"></div>
-            <div className="relative w-12 h-12 bg-gray-50 dark:bg-slate-800/40 rounded-xl flex items-center justify-center shadow-md border border-gray-200/80 dark:border-slate-700/50 transform group-hover:scale-105 transition-transform">
-              {/* Light mode logo */}
-              <img 
-                src="/logo.png" 
-                alt={APP_NAME} 
-                className="w-11 h-11 object-contain dark:hidden"
-              />
-              {/* Dark mode logo */}
-              <img 
-                src="/logo-white.png" 
-                alt={APP_NAME} 
-                className="w-11 h-11 object-contain hidden dark:block"
-              />
-            </div>
-          </div>
-          <div>
-            <h1 className="text-gray-900 dark:text-white tracking-wide font-bold">ADMIN PANEL</h1>
-            <p className="text-xs text-gray-500 dark:text-gray-400">{APP_NAME}</p>
-          </div>
+        {renderNavContent(isCollapsed, false)}
+      </aside>
+
+      {/* Mobile Drawer Overlay */}
+      {isOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-slate-950/40 backdrop-blur-[1px]"
+            onClick={onClose}
+          />
+          <aside className="relative z-10 flex h-full w-64 max-w-[82vw] flex-col border-r border-[#E2E8F0] bg-white shadow-lg">
+            {renderNavContent(false, true)}
+          </aside>
         </div>
-      </div>
-
-      {/* Menu Items */}
-      <nav className="flex-1 overflow-y-auto py-4 px-3">
-        <ul className="space-y-1">
-          {allowedItems.map((item, index) => {
-            const Icon = item.icon;
-            const isActive = activePage === item.page;
-
-            return (
-              <li key={index}>
-                <button
-                  onClick={() => onNavigate(item.page)}
-                  className={`
-                    w-full flex items-center gap-3 px-4 py-3 rounded-xl
-                    transition-all duration-300 group relative overflow-hidden
-                    ${
-                      isActive
-                        ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-600/30"
-                        : "text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-slate-800"
-                    }
-                  `}
-                >
-                  {isActive && (
-                    <div className="absolute inset-0 bg-gradient-to-r from-blue-400/20 to-indigo-600/20 animate-pulse"></div>
-                  )}
-                  <Icon className={`w-5 h-5 flex-shrink-0 relative z-10`} />
-                  <span className="font-medium relative z-10">{item.label}</span>
-                  {isActive && (
-                    <div className="ml-auto w-2 h-2 bg-white rounded-full animate-pulse"></div>
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
-
-      {/* Footer */}
-      <div className="p-4 border-t border-gray-200 dark:border-slate-700">
-        <div className="text-xs text-gray-500 dark:text-gray-400 text-center space-y-1">
-          <div className="flex items-center justify-center gap-2">
-            <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-            <span className="text-green-600 dark:text-green-400 font-medium">Hệ thống hoạt động</span>
-          </div>
-          <p>© 2026 {APP_NAME} Admin</p>
-        </div>
-      </div>
-    </aside>
+      )}
     </>
   );
 }

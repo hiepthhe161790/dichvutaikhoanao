@@ -1,8 +1,55 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Plus, Edit2, Trash2, ChevronDown } from "lucide-react";
-import * as HeroIcons from "@heroicons/react/24/outline";
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  ChevronDown,
+  FolderTree,
+  Music,
+  Star,
+  Trophy,
+  DollarSign,
+  ShoppingBag,
+  Smartphone,
+  TrendingUp,
+  ShoppingCart,
+  Mail,
+  AtSign,
+  Gift,
+  Lightbulb,
+  Heart,
+  Sparkles,
+  CheckCircle2,
+  Flame,
+  Zap,
+  Cloud,
+  type LucideIcon,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/app/components/ui/button";
+import { Input } from "@/app/components/ui/input";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import { ConfirmDialog } from "@/app/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/app/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/app/components/ui/table";
 
 interface Category {
   _id: string;
@@ -16,30 +63,32 @@ interface Category {
   status: "active" | "inactive";
 }
 
-// Available icons from Heroicons
-const AVAILABLE_ICONS = [
-  "MusicalNoteIcon",
-  "StarIcon",
-  "TrophyIcon",
-  "CurrencyDollarIcon",
-  "ShoppingBagIcon",
-  "DevicePhoneMobileIcon",
-  "ArrowTrendingUpIcon",
-  "ShoppingCartIcon",
-  "EnvelopeIcon",
-  "AtSymbolIcon",
-  "GiftIcon",
-  "LightBulbIcon",
-  "HeartIcon",
-  "SparklesIcon",
-  "CheckCircleIcon",
-  "FireIcon",
-  "BoltIcon",
-  "CloudIcon",
-];
+const ICON_REGISTRY: Record<string, { label: string; icon: LucideIcon }> = {
+  ShoppingBagIcon: { label: "Mua sắm", icon: ShoppingBag },
+  ShoppingCartIcon: { label: "Giỏ hàng", icon: ShoppingCart },
+  EnvelopeIcon: { label: "Email", icon: Mail },
+  AtSymbolIcon: { label: "Tài khoản", icon: AtSign },
+  DevicePhoneMobileIcon: { label: "Di động", icon: Smartphone },
+  MusicalNoteIcon: { label: "Âm nhạc", icon: Music },
+  StarIcon: { label: "Nổi bật", icon: Star },
+  TrophyIcon: { label: "Hạng cao", icon: Trophy },
+  CurrencyDollarIcon: { label: "Tài chính", icon: DollarSign },
+  ArrowTrendingUpIcon: { label: "Tăng trưởng", icon: TrendingUp },
+  GiftIcon: { label: "Quà tặng", icon: Gift },
+  LightBulbIcon: { label: "Ý tưởng", icon: Lightbulb },
+  HeartIcon: { label: "Yêu thích", icon: Heart },
+  SparklesIcon: { label: "Đặc biệt", icon: Sparkles },
+  CheckCircleIcon: { label: "Xác minh", icon: CheckCircle2 },
+  FireIcon: { label: "Bán chạy", icon: Flame },
+  BoltIcon: { label: "Tốc độ", icon: Zap },
+  CloudIcon: { label: "Đám mây", icon: Cloud },
+};
 
-const getIconComponent = (iconName: string) => {
-  return (HeroIcons as any)[iconName] || null;
+const AVAILABLE_ICONS = Object.keys(ICON_REGISTRY);
+
+const getIconComponent = (iconName?: string): LucideIcon | null => {
+  if (!iconName) return null;
+  return ICON_REGISTRY[iconName]?.icon || FolderTree;
 };
 
 export function CategoriesPage() {
@@ -49,6 +98,11 @@ export function CategoriesPage() {
   const [showIconPicker, setShowIconPicker] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   const [selectedPlatform, setSelectedPlatform] = useState<string>("");
+  const [submitting, setSubmitting] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<Category | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
   const [formData, setFormData] = useState({
     name: "",
     slug: "",
@@ -73,10 +127,12 @@ export function CategoriesPage() {
       const res = await fetch(url);
       const data = await res.json();
       if (data.success) {
-        setCategories(data.data);
+        setCategories(data.data || []);
+      } else {
+        toast.error(data.error || "Không thể tải danh sách danh mục");
       }
-    } catch (error) {
-      console.error("Failed to fetch categories:", error);
+    } catch {
+      toast.error("Lỗi kết nối khi tải danh mục");
     } finally {
       setLoading(false);
     }
@@ -86,6 +142,7 @@ export function CategoriesPage() {
     e.preventDefault();
 
     try {
+      setSubmitting(true);
       const url = editingCategory
         ? `/api/admin/categories/${editingCategory._id}`
         : "/api/admin/categories";
@@ -98,39 +155,45 @@ export function CategoriesPage() {
       });
 
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        toast.success(
+          editingCategory
+            ? "Đã cập nhật danh mục thành công"
+            : "Đã tạo danh mục mới thành công"
+        );
         setShowModal(false);
         setEditingCategory(null);
-        setFormData({
-          name: "",
-          slug: "",
-          platform: "",
-          description: "",
-          icon: "",
-          displayOrder: 0,
-        });
+        setShowIconPicker(false);
         await fetchCategories();
       } else {
-        alert("Error: " + data.error);
+        toast.error(data.error || "Không thể lưu danh mục");
       }
-    } catch (error) {
-      console.error("Error:", error);
-      alert("Failed to save category");
+    } catch {
+      toast.error("Lỗi kết nối khi lưu danh mục");
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Bạn chắc chắn muốn xóa category này?")) return;
-
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
     try {
-      const res = await fetch(`/api/admin/categories/${id}`, { method: "DELETE" });
+      setDeleting(true);
+      const res = await fetch(`/api/admin/categories/${deleteTarget._id}`, {
+        method: "DELETE",
+      });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
+        toast.success("Đã xóa danh mục");
+        setDeleteTarget(null);
         await fetchCategories();
+      } else {
+        toast.error(data.error || "Không thể xóa danh mục");
       }
-    } catch (error) {
-      console.error("Delete error:", error);
-      alert("Failed to delete category");
+    } catch {
+      toast.error("Lỗi kết nối khi xóa danh mục");
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -144,6 +207,7 @@ export function CategoriesPage() {
       icon: "",
       displayOrder: 0,
     });
+    setShowIconPicker(false);
     setShowModal(true);
   };
 
@@ -157,172 +221,210 @@ export function CategoriesPage() {
       icon: category.icon || "",
       displayOrder: category.displayOrder,
     });
+    setShowIconPicker(false);
     setShowModal(true);
   };
 
-  if (loading) {
-    return <div className="p-6 text-center">Đang tải...</div>;
-  }
-
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex justify-between items-center">
-        <h1 className="text-3xl font-bold text-gray-900 dark:text-white">
-          Quản lý Categories
-        </h1>
-        <button
-          onClick={openAddModal}
-          className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-        >
-          <Plus size={20} />
-          Thêm Category
-        </button>
-      </div>
-
-      {/* Platform Filter */}
-      <div className="flex gap-2 flex-wrap">
-        <button
-          onClick={() => setSelectedPlatform("")}
-          className={`px-4 py-2 rounded-lg font-medium transition ${
-            selectedPlatform === ""
-              ? "bg-blue-600 text-white"
-              : "bg-gray-200 dark:bg-slate-700 text-gray-900 dark:text-white"
-          }`}
-        >
-          Tất cả
-        </button>
-        {platforms.map((platform) => (
+    <div className="space-y-4">
+      {/* Header & Platform Filter */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
-            key={platform}
-            onClick={() => setSelectedPlatform(platform)}
-            className={`px-4 py-2 rounded-lg font-medium transition capitalize ${
-              selectedPlatform === platform
-                ? "bg-blue-600 text-white"
-                : "bg-gray-200 dark:bg-slate-700 text-gray-900 dark:text-white"
+            type="button"
+            onClick={() => setSelectedPlatform("")}
+            className={`h-8 rounded-lg px-3 text-xs font-medium transition-colors ${
+              selectedPlatform === ""
+                ? "bg-[#059669] text-white"
+                : "border border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
             }`}
           >
-            {platform}
+            Tất cả nền tảng
           </button>
-        ))}
+          {platforms.map((platform) => (
+            <button
+              key={platform}
+              type="button"
+              onClick={() => setSelectedPlatform(platform)}
+              className={`h-8 rounded-lg px-3 text-xs font-medium capitalize transition-colors ${
+                selectedPlatform === platform
+                  ? "bg-[#059669] text-white"
+                  : "border border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+              }`}
+            >
+              {platform}
+            </button>
+          ))}
+        </div>
+
+        <Button onClick={openAddModal}>
+          <Plus className="size-4" strokeWidth={1.75} />
+          Thêm danh mục
+        </Button>
       </div>
 
-      {/* Categories Table */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow overflow-hidden">
-        <table className="w-full">
-          <thead className="bg-gray-100 dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-            <tr>
-              <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900 dark:text-white">
-                Tên
-              </th>
-              <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900 dark:text-white">
-                Slug
-              </th>
-              <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900 dark:text-white">
-                Platform
-              </th>
-              <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900 dark:text-white">
-                Products
-              </th>
-              <th className="px-6 py-3 text-left text-sm font-semibold text-gray-900 dark:text-white">
-                Status
-              </th>
-              <th className="px-6 py-3 text-right text-sm font-semibold text-gray-900 dark:text-white">
-                Hành động
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
-            {categories.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-6 py-8 text-center text-gray-500">
-                  Chưa có category nào
-                </td>
-              </tr>
-            ) : (
-              categories.map((category) => (
-                <tr
-                  key={category._id}
-                  className="hover:bg-gray-50 dark:hover:bg-slate-800 transition"
-                >
-                  <td className="px-6 py-4 text-sm font-medium text-gray-900 dark:text-white">
-                    {category.name}
-                  </td>
-                  <td className="px-6 py-4 text-sm text-gray-600 dark:text-gray-400">
-                    {category.slug}
-                  </td>
-                  <td className="px-6 py-4 text-sm">
-                    <span className="px-2 py-1 bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300 rounded text-xs capitalize">
-                      {category.platform}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-sm text-gray-900 dark:text-white">
-                    {category.productCount}
-                  </td>
-                  <td className="px-6 py-4 text-sm">
-                    <span
-                      className={
-                        category.status === "active"
-                          ? "text-green-600 dark:text-green-400"
-                          : "text-red-600 dark:text-red-400"
-                      }
-                    >
-                      {category.status === "active" ? "Hoạt động" : "Không hoạt động"}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-right">
-                    <div className="flex justify-end gap-2">
-                      <button
-                        onClick={() => openEditModal(category)}
-                        className="p-2 text-yellow-600 hover:bg-yellow-100 dark:hover:bg-slate-800 rounded"
+      {/* Table */}
+      <div className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
+        {loading ? (
+          <div className="space-y-2.5 p-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-10 w-full" />
+            ))}
+          </div>
+        ) : categories.length === 0 ? (
+          <EmptyState
+            icon={FolderTree}
+            title="Chưa có danh mục nào"
+            description="Tạo danh mục theo từng nền tảng để phân loại kho tài khoản trên trang chủ."
+            action={
+              <Button size="sm" onClick={openAddModal}>
+                <Plus className="size-4" strokeWidth={1.75} />
+                Tạo danh mục đầu tiên
+              </Button>
+            }
+            className="rounded-none border-0"
+          />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Tên danh mục</TableHead>
+                <TableHead>Đường dẫn (Slug)</TableHead>
+                <TableHead>Nền tảng</TableHead>
+                <TableHead className="text-right">Số sản phẩm</TableHead>
+                <TableHead className="text-center">Trạng thái</TableHead>
+                <TableHead className="text-right">Thao tác</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {categories.map((category) => {
+                const IconComp = getIconComponent(category.icon);
+                return (
+                  <TableRow key={category._id}>
+                    <TableCell>
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] text-[#475569]">
+                          {IconComp ? (
+                            <IconComp className="size-3.5" strokeWidth={1.75} />
+                          ) : (
+                            <FolderTree className="size-3.5" strokeWidth={1.75} />
+                          )}
+                        </span>
+                        <div>
+                          <p className="font-medium text-[#0F172A]">{category.name}</p>
+                          {category.description && (
+                            <p className="max-w-xs truncate text-xs text-[#64748B]">
+                              {category.description}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs text-[#475569]">
+                      {category.slug}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className="capitalize">
+                        {category.platform}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right font-mono font-semibold tabular-nums text-[#0F172A]">
+                      {category.productCount}
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <Badge
+                        variant={
+                          category.status === "active" ? "success" : "secondary"
+                        }
                       >
-                        <Edit2 size={18} />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(category._id)}
-                        className="p-2 text-red-600 hover:bg-red-100 dark:hover:bg-slate-800 rounded"
-                      >
-                        <Trash2 size={18} />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+                        {category.status === "active" ? "Hoạt động" : "Tạm ngưng"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => openEditModal(category)}
+                          title="Chỉnh sửa"
+                        >
+                          <Pencil className="size-3.5" strokeWidth={1.75} />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                          onClick={() => setDeleteTarget(category)}
+                          title="Xóa danh mục"
+                        >
+                          <Trash2 className="size-3.5" strokeWidth={1.75} />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
       </div>
 
-      {/* Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="bg-white dark:bg-slate-900 rounded-xl p-6 max-w-md w-full mx-4 max-h-96 overflow-y-auto">
-            <h2 className="text-xl font-bold mb-4 text-gray-900 dark:text-white">
-              {editingCategory ? "Cập nhật Category" : "Thêm Category Mới"}
-            </h2>
+      {/* Add / Edit Dialog */}
+      <Dialog
+        open={showModal}
+        onOpenChange={(open) => {
+          if (!open) {
+            setShowModal(false);
+            setEditingCategory(null);
+            setShowIconPicker(false);
+          }
+        }}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              {editingCategory ? "Cập nhật danh mục" : "Thêm danh mục mới"}
+            </DialogTitle>
+            <DialogDescription>
+              Thiết lập tên hiển thị, nền tảng và biểu tượng phân loại sản phẩm
+            </DialogDescription>
+          </DialogHeader>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-3.5">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                Tên danh mục <span className="text-[#DC2626]">*</span>
+              </label>
+              <Input
+                type="text"
+                value={formData.name}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  setFormData((prev) => ({
+                    ...prev,
+                    name,
+                    ...(!editingCategory && {
+                      slug: name
+                        .toLowerCase()
+                        .normalize("NFD")
+                        .replace(/[\u0300-\u036f]/g, "")
+                        .replace(/đ/g, "d")
+                        .replace(/[^a-z0-9]+/g, "-")
+                        .replace(/^-+|-+$/g, ""),
+                    }),
+                  }));
+                }}
+                placeholder="VD: Gmail cổ ngâm"
+                required
+              />
+            </div>
 
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Tên
+                <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                  Slug <span className="text-[#DC2626]">*</span>
                 </label>
-                <input
-                  type="text"
-                  value={formData.name}
-                  onChange={(e) =>
-                    setFormData({ ...formData, name: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg dark:bg-slate-800"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Slug
-                </label>
-                <input
+                <Input
                   type="text"
                   value={formData.slug}
                   onChange={(e) =>
@@ -332,14 +434,14 @@ export function CategoriesPage() {
                     })
                   }
                   disabled={!!editingCategory}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg dark:bg-slate-800 disabled:bg-gray-100 dark:disabled:bg-slate-700"
+                  className="font-mono text-xs"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Platform
+                <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                  Nền tảng <span className="text-[#DC2626]">*</span>
                 </label>
                 <select
                   value={formData.platform}
@@ -347,10 +449,10 @@ export function CategoriesPage() {
                     setFormData({ ...formData, platform: e.target.value })
                   }
                   disabled={!!editingCategory}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg dark:bg-slate-800 disabled:bg-gray-100 dark:disabled:bg-slate-700"
                   required
+                  className="flex h-9 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm capitalize text-[#0F172A] outline-none focus:border-[#059669] focus:ring-2 focus:ring-[#059669]/20 disabled:bg-[#F8FAFC] disabled:opacity-60"
                 >
-                  <option value="">Chọn Platform</option>
+                  <option value="">Chọn nền tảng</option>
                   {platforms.map((p) => (
                     <option key={p} value={p}>
                       {p}
@@ -358,100 +460,119 @@ export function CategoriesPage() {
                   ))}
                 </select>
               </div>
+            </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Icon
-                </label>
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => setShowIconPicker(!showIconPicker)}
-                    className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg dark:bg-slate-800 text-left flex items-center justify-between"
-                  >
-                    <span className="flex items-center gap-2">
-                      {formData.icon ? (
-                        <>
-                          {(() => {
-                            const IconComponent = getIconComponent(formData.icon);
-                            return IconComponent ? <IconComponent size={18} /> : null;
-                          })()}
-                          <span className="text-sm">{formData.icon}</span>
-                        </>
-                      ) : (
-                        <span className="text-gray-500">Chọn icon</span>
-                      )}
-                    </span>
-                    <ChevronDown size={18} />
-                  </button>
-
-                  {showIconPicker && (
-                    <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-slate-800 border border-gray-300 dark:border-slate-600 rounded-lg p-2 grid grid-cols-4 gap-2 z-50 max-h-64 overflow-y-auto shadow-lg">
-                      {AVAILABLE_ICONS.map((iconName) => {
-                        const IconComponent = getIconComponent(iconName);
-                        return IconComponent ? (
-                          <button
-                            key={iconName}
-                            type="button"
-                            onClick={() => {
-                              setFormData({ ...formData, icon: iconName });
-                              setShowIconPicker(false);
-                            }}
-                            className={`p-2 flex flex-col items-center justify-center rounded hover:bg-blue-100 dark:hover:bg-slate-700 transition ${
-                              formData.icon === iconName
-                                ? "bg-blue-500 text-white"
-                                : "text-gray-700 dark:text-gray-300"
-                            }`}
-                            title={iconName}
-                          >
-                            <IconComponent size={20} />
-                            <span className="text-xs mt-1 text-center truncate">
-                              {iconName.replace("Icon", "")}
-                            </span>
-                          </button>
-                        ) : null;
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
-                  Mô tả
-                </label>
-                <textarea
-                  value={formData.description}
-                  onChange={(e) =>
-                    setFormData({ ...formData, description: e.target.value })
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg dark:bg-slate-800"
-                  rows={2}
-                />
-              </div>
-
-              <div className="flex gap-2 pt-4">
-                <button
-                  type="submit"
-                  className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
-                >
-                  {editingCategory ? "Cập nhật" : "Tạo"}
-                </button>
+            {/* Icon Picker */}
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                Biểu tượng hiển thị
+              </label>
+              <div className="relative">
                 <button
                   type="button"
-                  onClick={() => {
-                    setShowModal(false);
-                    setEditingCategory(null);
-                  }}
-                  className="flex-1 px-4 py-2 bg-gray-300 dark:bg-slate-700 text-gray-900 dark:text-white rounded-lg"
+                  onClick={() => setShowIconPicker(!showIconPicker)}
+                  className="flex h-9 w-full items-center justify-between rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-[#0F172A] hover:bg-[#F8FAFC]"
                 >
-                  Hủy
+                  <span className="flex items-center gap-2">
+                    {formData.icon ? (
+                      <>
+                        {(() => {
+                          const IconComp = getIconComponent(formData.icon);
+                          return IconComp ? (
+                            <IconComp className="size-4 text-[#059669]" strokeWidth={1.75} />
+                          ) : null;
+                        })()}
+                        <span className="text-xs">
+                          {ICON_REGISTRY[formData.icon]?.label || formData.icon}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-[#94A3B8]">Chọn biểu tượng...</span>
+                    )}
+                  </span>
+                  <ChevronDown className="size-4 text-[#64748B]" strokeWidth={1.75} />
                 </button>
+
+                {showIconPicker && (
+                  <div className="mt-1.5 grid max-h-52 grid-cols-3 gap-1.5 overflow-y-auto rounded-xl border border-[#E2E8F0] bg-white p-2 shadow-md">
+                    {AVAILABLE_ICONS.map((iconKey) => {
+                      const entry = ICON_REGISTRY[iconKey];
+                      const IconComp = entry.icon;
+                      const selected = formData.icon === iconKey;
+                      return (
+                        <button
+                          key={iconKey}
+                          type="button"
+                          onClick={() => {
+                            setFormData({ ...formData, icon: iconKey });
+                            setShowIconPicker(false);
+                          }}
+                          className={`flex flex-col items-center justify-center gap-1 rounded-lg border p-2 text-xs transition-colors ${
+                            selected
+                              ? "border-[#059669] bg-[#ECFDF5] text-[#059669]"
+                              : "border-transparent text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+                          }`}
+                        >
+                          <IconComp className="size-4" strokeWidth={1.75} />
+                          <span className="truncate text-[11px]">{entry.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </form>
-          </div>
-        </div>
-      )}
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#475569]">
+                Mô tả ngắn
+              </label>
+              <textarea
+                value={formData.description}
+                onChange={(e) =>
+                  setFormData({ ...formData, description: e.target.value })
+                }
+                rows={2}
+                placeholder="Ghi chú ngắn về nhóm sản phẩm..."
+                className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] placeholder:text-[#94A3B8] outline-none focus:border-[#059669] focus:ring-2 focus:ring-[#059669]/20"
+              />
+            </div>
+
+            <DialogFooter className="pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setShowModal(false);
+                  setEditingCategory(null);
+                }}
+                disabled={submitting}
+              >
+                Hủy
+              </Button>
+              <Button type="submit" loading={submitting}>
+                {editingCategory ? "Lưu cập nhật" : "Tạo danh mục"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirm Dialog */}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Xóa danh mục sản phẩm?"
+        description={
+          deleteTarget
+            ? `Bạn sắp xóa danh mục "${deleteTarget.name}". Các sản phẩm thuộc danh mục này có thể cần phân loại lại.`
+            : undefined
+        }
+        confirmText="Xóa danh mục"
+        variant="destructive"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

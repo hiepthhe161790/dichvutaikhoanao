@@ -1,7 +1,28 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { RefreshCw, FileCode2 } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/app/components/ui/button";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import { ConfirmDialog } from "@/app/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/app/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/app/components/ui/table";
 
 export function ExternalOrderLogsTab() {
   const [logs, setLogs] = useState<any[]>([]);
@@ -11,6 +32,11 @@ export function ExternalOrderLogsTab() {
   const [totalPages, setTotalPages] = useState(1);
   const [selectedLog, setSelectedLog] = useState<any>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
+
+  const [reconcileTarget, setReconcileTarget] = useState<{
+    log: any;
+    action: "refund" | "complete";
+  } | null>(null);
 
   useEffect(() => {
     fetchLogs();
@@ -32,21 +58,16 @@ export function ExternalOrderLogsTab() {
       } else {
         toast.error(data.error || "Không thể tải lịch sử giao dịch API ngoài");
       }
-    } catch (e) {
-      console.error(e);
+    } catch {
       toast.error("Lỗi kết nối khi tải lịch sử API ngoài");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleReconcile = async (log: any, action: "refund" | "complete") => {
-    const heldStr = (log.heldAmount || 0).toLocaleString("vi-VN");
-    const confirmMsg =
-      action === "refund"
-        ? `Xác nhận HOÀN TIỀN ${heldStr}đ vào ví cho khách hàng (${log.userId?.email || "N/A"})?`
-        : `Xác nhận đơn hàng này đã được giao cho khách và đóng trạng thái đối soát?`;
-    if (!window.confirm(confirmMsg)) return;
+  const handleConfirmReconcile = async () => {
+    if (!reconcileTarget) return;
+    const { log, action } = reconcileTarget;
 
     try {
       setProcessingId(log._id);
@@ -58,6 +79,7 @@ export function ExternalOrderLogsTab() {
       const data = await res.json();
       if (res.ok && data.success) {
         toast.success(data.message || "Đã xử lý đối soát thành công");
+        setReconcileTarget(null);
         fetchLogs();
       } else {
         toast.error(data.error || "Không thể xử lý đối soát");
@@ -75,15 +97,16 @@ export function ExternalOrderLogsTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h3 className="font-semibold text-lg text-gray-900 dark:text-white">
-            Lịch sử Gọi API & Đối soát (Logs)
+          <h3 className="text-sm font-semibold text-[#0F172A]">
+            Nhật ký gọi API ngoài & Đối soát đơn treo
           </h3>
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Các đơn bị timeout (Đang chờ đối soát) được tạm giữ tiền để bảo vệ ví đại lý — bấm Hoàn tiền hoặc Đã giao sau khi kiểm tra bên web đối tác.
+          <p className="text-xs text-[#64748B]">
+            Các đơn timeout được tạm giữ tiền để bảo vệ ví đại lý — đối chiếu phía đối tác trước khi chọn Hoàn tiền hoặc Đã giao.
           </p>
         </div>
+
         <div className="flex items-center gap-2">
           <select
             value={statusFilter}
@@ -91,194 +114,250 @@ export function ExternalOrderLogsTab() {
               setStatusFilter(e.target.value);
               setPage(1);
             }}
-            className="text-sm px-3 py-1.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100"
+            className="flex h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-[#0F172A] outline-none focus:border-[#059669]"
           >
             <option value="">Tất cả trạng thái</option>
-            <option value="pending">Cần đối soát (Pending)</option>
+            <option value="pending">Cần đối soát</option>
             <option value="success">Thành công</option>
             <option value="failed">Thất bại / Đã hoàn</option>
           </select>
-          <button
-            onClick={() => fetchLogs()}
-            className="text-sm px-3 py-1.5 border border-gray-300 dark:border-slate-600 rounded-lg hover:bg-gray-50 dark:hover:bg-slate-800 text-gray-700 dark:text-gray-200"
-          >
+          <Button variant="outline" size="sm" onClick={() => fetchLogs()}>
+            <RefreshCw className="size-3.5" strokeWidth={1.75} />
             Làm mới
-          </button>
+          </Button>
         </div>
       </div>
 
       {loading ? (
-        <div className="text-center py-8 text-gray-500 dark:text-gray-400">Đang tải dữ liệu...</div>
+        <div className="space-y-2.5">
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="h-10 w-full" />
+          ))}
+        </div>
+      ) : logs.length === 0 ? (
+        <EmptyState
+          icon={FileCode2}
+          title="Chưa có nhật ký gọi API ngoài"
+          description="Mọi lượt mua qua nguồn API đối tác sẽ được ghi lại chi tiết request/response tại đây."
+          className="border-dashed"
+        />
       ) : (
         <>
-          <div className="overflow-x-auto border border-gray-200 dark:border-slate-700 rounded-xl">
-            <table className="w-full text-sm text-left">
-              <thead className="bg-gray-50 dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700 text-gray-700 dark:text-gray-300">
-                <tr>
-                  <th className="p-3">Thời gian</th>
-                  <th className="p-3">Nhà cung cấp / Khách</th>
-                  <th className="p-3">Sản phẩm / SL</th>
-                  <th className="p-3">Trạng thái</th>
-                  <th className="p-3">Tiền tạm giữ</th>
-                  <th className="p-3">Kết quả / Lỗi</th>
-                  <th className="p-3 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
+          <div className="overflow-hidden rounded-xl border border-[#E2E8F0]">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Thời gian</TableHead>
+                  <TableHead>Nguồn API / Khách</TableHead>
+                  <TableHead>Sản phẩm / SL</TableHead>
+                  <TableHead className="text-center">Trạng thái</TableHead>
+                  <TableHead className="text-right">Tiền tạm giữ</TableHead>
+                  <TableHead>Kết quả / Lỗi</TableHead>
+                  <TableHead className="text-right">Thao tác</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {logs.map((log) => (
-                  <tr key={log._id} className="hover:bg-gray-50 dark:hover:bg-slate-800/60">
-                    <td className="p-3 whitespace-nowrap text-gray-800 dark:text-gray-200">
-                      {formatDate(log.createdAt)}
-                      <div className="text-xs text-gray-400">{log.durationMs}ms</div>
-                    </td>
-                    <td className="p-3">
-                      <div className="font-medium text-gray-900 dark:text-white">
-                        {log.providerId?.name || "Unknown"}
-                      </div>
+                  <TableRow key={log._id}>
+                    <TableCell className="whitespace-nowrap">
+                      <p className="font-mono text-xs tabular-nums text-[#0F172A]">
+                        {formatDate(log.createdAt)}
+                      </p>
+                      <p className="font-mono text-[11px] tabular-nums text-[#94A3B8]">
+                        {log.durationMs}ms
+                      </p>
+                    </TableCell>
+                    <TableCell>
+                      <p className="font-medium text-[#0F172A]">
+                        {log.providerId?.name || "Không xác định"}
+                      </p>
                       {log.userId?.email && (
-                        <div className="text-xs text-gray-500 dark:text-gray-400">
-                          {log.userId.email}
-                        </div>
+                        <p className="text-xs text-[#64748B]">{log.userId.email}</p>
                       )}
-                    </td>
-                    <td className="p-3 text-gray-800 dark:text-gray-200">
-                      <div>SP ngoài: {log.externalProductId}</div>
-                      <div className="text-xs text-gray-500 dark:text-gray-400">
-                        SL: {log.quantity} {log.localProductId?.title ? `• ${log.localProductId.title}` : ""}
-                      </div>
-                    </td>
-                    <td className="p-3">
-                      <span
-                        className={`px-2.5 py-1 rounded-full text-xs font-medium ${
+                    </TableCell>
+                    <TableCell>
+                      <p className="font-mono text-xs text-[#0F172A]">
+                        ID ngoài: {log.externalProductId}
+                      </p>
+                      <p className="text-xs text-[#64748B]">
+                        SL: <span className="font-mono tabular-nums">{log.quantity}</span>
+                        {log.localProductId?.title ? ` • ${log.localProductId.title}` : ""}
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <Badge
+                        variant={
                           log.status === "success"
-                            ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400"
+                            ? "success"
                             : log.status === "failed"
-                            ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400"
-                            : "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 animate-pulse"
-                        }`}
+                            ? "destructive"
+                            : "warning"
+                        }
                       >
                         {log.status === "pending"
                           ? "Cần đối soát"
                           : log.status === "success"
                           ? "Thành công"
                           : "Thất bại"}
-                      </span>
-                    </td>
-                    <td className="p-3 font-semibold text-gray-900 dark:text-white whitespace-nowrap">
-                      {log.heldAmount > 0 ? `${log.heldAmount.toLocaleString("vi-VN")}đ` : "—"}
-                    </td>
-                    <td className="p-3 text-xs max-w-[220px] truncate text-red-500 dark:text-red-400" title={log.errorMessage}>
-                      {log.errorMessage ||
-                        (log.status === "success" ? `${log.parsedAccounts?.length || 0} tài khoản` : "-")}
-                    </td>
-                    <td className="p-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2">
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right font-mono font-semibold tabular-nums text-[#0F172A] whitespace-nowrap">
+                      {log.heldAmount > 0
+                        ? `${log.heldAmount.toLocaleString("vi-VN")}đ`
+                        : "—"}
+                    </TableCell>
+                    <TableCell
+                      className="max-w-[200px] truncate text-xs text-[#475569]"
+                      title={log.errorMessage}
+                    >
+                      {log.errorMessage ? (
+                        <span className="text-[#DC2626]">{log.errorMessage}</span>
+                      ) : log.status === "success" ? (
+                        <span className="font-mono tabular-nums text-[#059669]">
+                          {log.parsedAccounts?.length || 0} tài khoản
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <div className="inline-flex items-center justify-end gap-1.5">
                         {log.status === "pending" && (
                           <>
-                            <button
+                            <Button
+                              variant="destructive"
+                              size="xs"
                               disabled={processingId === log._id}
-                              onClick={() => handleReconcile(log, "refund")}
-                              className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white rounded text-xs font-medium disabled:opacity-50"
+                              onClick={() =>
+                                setReconcileTarget({ log, action: "refund" })
+                              }
                             >
                               Hoàn tiền
-                            </button>
-                            <button
+                            </Button>
+                            <Button
+                              variant="default"
+                              size="xs"
                               disabled={processingId === log._id}
-                              onClick={() => handleReconcile(log, "complete")}
-                              className="px-2.5 py-1 bg-green-600 hover:bg-green-700 text-white rounded text-xs font-medium disabled:opacity-50"
+                              onClick={() =>
+                                setReconcileTarget({ log, action: "complete" })
+                              }
                             >
                               Đã giao
-                            </button>
+                            </Button>
                           </>
                         )}
-                        <button
+                        <Button
+                          variant="outline"
+                          size="xs"
                           onClick={() => setSelectedLog(log)}
-                          className="text-blue-600 dark:text-blue-400 hover:underline text-xs font-medium"
                         >
                           Chi tiết
-                        </button>
+                        </Button>
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-                {logs.length === 0 && (
-                  <tr>
-                    <td colSpan={7} className="p-6 text-center text-gray-500 dark:text-gray-400">
-                      Chưa có giao dịch API ngoài nào.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
 
           {totalPages > 1 && (
-            <div className="flex justify-center gap-2 mt-4">
-              <button
-                disabled={page === 1}
-                onClick={() => setPage(page - 1)}
-                className="px-3 py-1 border border-gray-300 dark:border-slate-600 rounded disabled:opacity-50 text-gray-700 dark:text-gray-200"
-              >
-                Trước
-              </button>
-              <span className="px-3 py-1 text-gray-700 dark:text-gray-300">
-                Trang {page} / {totalPages}
+            <div className="flex items-center justify-between pt-1">
+              <span className="font-mono text-xs tabular-nums text-[#64748B]">
+                Trang <strong className="text-[#0F172A]">{page}</strong> / {totalPages}
               </span>
-              <button
-                disabled={page === totalPages}
-                onClick={() => setPage(page + 1)}
-                className="px-3 py-1 border border-gray-300 dark:border-slate-600 rounded disabled:opacity-50 text-gray-700 dark:text-gray-200"
-              >
-                Sau
-              </button>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page === 1}
+                  onClick={() => setPage(page - 1)}
+                >
+                  Trước
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page === totalPages}
+                  onClick={() => setPage(page + 1)}
+                >
+                  Sau
+                </Button>
+              </div>
             </div>
           )}
         </>
       )}
 
-      {selectedLog && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-slate-900 border border-gray-200 dark:border-slate-700 rounded-xl w-full max-w-4xl max-h-[90vh] flex flex-col">
-            <div className="p-4 border-b border-gray-200 dark:border-slate-700 flex justify-between items-center bg-gray-50 dark:bg-slate-800 rounded-t-xl">
-              <h3 className="font-bold text-gray-900 dark:text-white">
-                Chi tiết Log: {selectedLog._id}
-              </h3>
-              <button
-                onClick={() => setSelectedLog(null)}
-                className="text-gray-500 hover:text-gray-900 dark:hover:text-white text-sm font-medium"
-              >
-                Đóng
-              </button>
-            </div>
-            <div className="p-4 overflow-y-auto flex-1 grid grid-cols-1 md:grid-cols-2 gap-4">
+      {/* Reconcile Confirm Dialog */}
+      <ConfirmDialog
+        open={!!reconcileTarget}
+        onOpenChange={(open) => !open && setReconcileTarget(null)}
+        title={
+          reconcileTarget?.action === "refund"
+            ? "Xác nhận hoàn tiền đơn đối soát?"
+            : "Xác nhận đóng đối soát (Đã giao)?"
+        }
+        description={
+          reconcileTarget
+            ? reconcileTarget.action === "refund"
+              ? `Hoàn trả ${(reconcileTarget.log.heldAmount || 0).toLocaleString("vi-VN")}đ vào số dư ví cho khách hàng (${reconcileTarget.log.userId?.email || "N/A"}).`
+              : "Xác nhận đơn hàng đã được giao thành công cho khách hàng và đóng trạng thái treo."
+            : undefined
+        }
+        confirmText={
+          reconcileTarget?.action === "refund" ? "Hoàn tiền ngay" : "Xác nhận đã giao"
+        }
+        variant={reconcileTarget?.action === "refund" ? "destructive" : "default"}
+        loading={!!processingId}
+        onConfirm={handleConfirmReconcile}
+      />
+
+      {/* Raw JSON Log Inspector */}
+      <Dialog
+        open={!!selectedLog}
+        onOpenChange={(open) => !open && setSelectedLog(null)}
+      >
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle className="font-mono text-sm">
+              Chi tiết Log #{selectedLog?._id}
+            </DialogTitle>
+            <DialogDescription>
+              Dữ liệu gốc gửi đi và phản hồi nhận về từ nhà cung cấp API
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedLog && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <div>
-                <h4 className="font-semibold text-sm mb-2 text-gray-700 dark:text-gray-300">
-                  Raw Request (Params/Body)
+                <h4 className="mb-1.5 text-xs font-semibold text-[#475569]">
+                  Raw Request (Params / Body)
                 </h4>
-                <pre className="bg-slate-950 text-green-400 p-4 rounded-lg text-xs overflow-x-auto h-[320px]">
+                <pre className="h-72 overflow-auto rounded-lg border border-[#E2E8F0] bg-[#0F172A] p-3.5 font-mono text-xs text-emerald-400">
                   {JSON.stringify(selectedLog.rawRequest, null, 2)}
                 </pre>
               </div>
               <div>
-                <h4 className="font-semibold text-sm mb-2 text-gray-700 dark:text-gray-300">
-                  Raw Response (Từ Provider)
+                <h4 className="mb-1.5 text-xs font-semibold text-[#475569]">
+                  Raw Response (Từ đối tác)
                 </h4>
-                <pre className="bg-slate-950 text-green-400 p-4 rounded-lg text-xs overflow-x-auto h-[320px]">
+                <pre className="h-72 overflow-auto rounded-lg border border-[#E2E8F0] bg-[#0F172A] p-3.5 font-mono text-xs text-emerald-400">
                   {JSON.stringify(selectedLog.rawResponse, null, 2)}
                 </pre>
               </div>
               <div className="md:col-span-2">
-                <h4 className="font-semibold text-sm mb-2 text-gray-700 dark:text-gray-300">
-                  Parsed Accounts (Kết quả giải mã)
+                <h4 className="mb-1.5 text-xs font-semibold text-[#475569]">
+                  Tài khoản sau giải mã (Parsed Accounts)
                 </h4>
-                <pre className="bg-gray-100 dark:bg-slate-800 text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-slate-700 p-4 rounded-lg text-xs overflow-x-auto max-h-[200px]">
+                <pre className="max-h-48 overflow-auto rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 font-mono text-xs text-[#0F172A]">
                   {JSON.stringify(selectedLog.parsedAccounts, null, 2)}
                 </pre>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

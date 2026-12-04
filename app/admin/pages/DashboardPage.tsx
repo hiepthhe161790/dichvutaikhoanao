@@ -3,11 +3,24 @@
 import { useState, useEffect } from "react";
 import { StatCard } from "../components/StatCard";
 import {
-  UsersIcon,
-  ClipboardDocumentListIcon,
-  ArrowDownTrayIcon,
-  ArrowUpTrayIcon,
-} from "@heroicons/react/24/outline";
+  Users,
+  ShoppingBag,
+  ArrowDownToLine,
+  CheckCircle2,
+  AlertCircle,
+  Receipt,
+} from "lucide-react";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/app/components/ui/table";
 
 interface DashboardData {
   stats: {
@@ -29,7 +42,7 @@ interface DashboardData {
   webhooks: number;
   recentOrders: any[];
   recentInvoices: any[];
-  systemStatus: {
+  systemStatus?: {
     server: string;
     database: string;
     apiResponse: string;
@@ -46,19 +59,18 @@ export function DashboardPage() {
     const fetchDashboardData = async () => {
       try {
         setLoading(true);
-        const response = await fetch('/api/admin/dashboard', {
-          credentials: 'include',
+        const response = await fetch("/api/admin/dashboard", {
+          credentials: "include",
         });
 
         if (!response.ok) {
-          throw new Error('Failed to fetch dashboard data');
+          throw new Error("Không thể tải số liệu tổng quan");
         }
 
         const result = await response.json();
         setDashboardData(result.data);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unknown error');
-        console.error('Dashboard fetch error:', err);
+        setError(err instanceof Error ? err.message : "Lỗi không xác định");
       } finally {
         setLoading(false);
       }
@@ -69,11 +81,15 @@ export function DashboardPage() {
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-          {[...Array(4)].map((_, i) => (
-            <div key={i} className="bg-gray-200 dark:bg-slate-700 rounded-2xl h-32 animate-pulse" />
+      <div className="space-y-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-28 w-full rounded-xl" />
           ))}
+        </div>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Skeleton className="h-80 w-full rounded-xl" />
+          <Skeleton className="h-80 w-full rounded-xl" />
         </div>
       </div>
     );
@@ -81,126 +97,226 @@ export function DashboardPage() {
 
   if (error || !dashboardData) {
     return (
-      <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
-        <p className="text-red-600 dark:text-red-400">Error: {error || 'No data'}</p>
+      <div className="flex items-center gap-2.5 rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-sm text-[#DC2626]">
+        <AlertCircle className="size-4 shrink-0" strokeWidth={1.75} />
+        <span>{error || "Không có dữ liệu tổng quan"}</span>
       </div>
     );
   }
 
-  const { stats, invoices, recentOrders, recentInvoices, systemStatus } = dashboardData;
+  const { stats, invoices, recentOrders = [], recentInvoices = [] } = dashboardData;
+
+  const formatMoney = (amount: number) => {
+    if (amount >= 1_000_000_000) {
+      return `${(amount / 1_000_000_000).toFixed(2)} tỷ`;
+    }
+    if (amount >= 1_000_000) {
+      return `${(amount / 1_000_000).toFixed(1)} tr`;
+    }
+    return `${(Number(amount) || 0).toLocaleString("vi-VN")}đ`;
+  };
+
+  const renderInvoiceStatus = (status: string) => {
+    if (status === "completed") return <Badge variant="success">Hoàn thành</Badge>;
+    if (status === "pending") return <Badge variant="warning">Chờ duyệt</Badge>;
+    return <Badge variant="destructive">Thất bại</Badge>;
+  };
+
+  const renderOrderStatus = (status: string) => {
+    if (status === "completed") return <Badge variant="success">Hoàn thành</Badge>;
+    if (status === "pending") return <Badge variant="warning">Đang xử lý</Badge>;
+    if (status === "refunded") return <Badge variant="info">Đã hoàn</Badge>;
+    return <Badge variant="destructive">Đã hủy</Badge>;
+  };
 
   return (
-    <div className="space-y-6">
-      {/* Statistics Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+    <div className="space-y-5">
+      {/* Primary KPI Strip */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
-          icon={<UsersIcon className="w-7 h-7 text-blue-600" />}
-          title="Tổng số người dùng"
-          value={stats.totalUsers.toLocaleString('vi-VN')}
-          subtitle={`+${stats.userGrowth}% so với tháng trước`}
-          color="text-blue-600"
-          bgColor="bg-blue-50 dark:bg-blue-900/20"
+          icon={<Users className="size-4 text-[#059669]" strokeWidth={1.75} />}
+          title="Tổng người dùng"
+          value={(stats.totalUsers || 0).toLocaleString("vi-VN")}
+          subtitle={`${stats.userGrowth >= 0 ? "+" : ""}${stats.userGrowth}% so với tháng trước`}
+          bgColor="bg-[#ECFDF5] border-[#A7F3D0]"
         />
         <StatCard
-          icon={<ClipboardDocumentListIcon className="w-7 h-7 text-green-600" />}
+          icon={<ShoppingBag className="size-4 text-[#0F172A]" strokeWidth={1.75} />}
           title="Tổng đơn hàng"
-          value={stats.totalOrders.toLocaleString('vi-VN')}
-          subtitle={`+${stats.orderGrowth}% so với tháng trước`}
-          color="text-green-600"
-          bgColor="bg-green-50 dark:bg-green-900/20"
+          value={(stats.totalOrders || 0).toLocaleString("vi-VN")}
+          subtitle={`${stats.orderGrowth >= 0 ? "+" : ""}${stats.orderGrowth}% so với tháng trước`}
+          bgColor="bg-[#F8FAFC] border-[#E2E8F0]"
         />
         <StatCard
-          icon={<ArrowDownTrayIcon className="w-7 h-7 text-purple-600" />}
-          title="Tổng tiền nạp"
-          value={`${Math.floor(stats.totalDeposited / 1000000)} Tr`}
-          subtitle={`+${stats.depositGrowth}% so với tháng trước`}
-          color="text-purple-600"
-          bgColor="bg-purple-50 dark:bg-purple-900/20"
+          icon={<ArrowDownToLine className="size-4 text-[#059669]" strokeWidth={1.75} />}
+          title="Tổng tiền nạp duyệt"
+          value={formatMoney(stats.totalDeposited || 0)}
+          subtitle={`${stats.depositGrowth >= 0 ? "+" : ""}${stats.depositGrowth}% so với tháng trước`}
+          color="text-[#059669]"
+          bgColor="bg-[#ECFDF5] border-[#A7F3D0]"
         />
         <StatCard
-          icon={<ArrowUpTrayIcon className="w-7 h-7 text-orange-600" />}
-          title="Hoàn thành thanh toán"
-          value={`${invoices.completionRate}%`}
-          subtitle={`${invoices.completed} / ${invoices.total} hóa đơn`}
-          color="text-orange-600"
-          bgColor="bg-orange-50 dark:bg-orange-900/20"
+          icon={<CheckCircle2 className="size-4 text-[#0F172A]" strokeWidth={1.75} />}
+          title="Tỷ lệ khớp lệnh nạp"
+          value={`${invoices.completionRate || 0}%`}
+          subtitle={`${invoices.completed || 0} / ${invoices.total || 0} hóa đơn`}
+          bgColor="bg-[#F8FAFC] border-[#E2E8F0]"
         />
       </div>
 
-      {/* Quick Stats */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Recent Activity */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 p-6">
-          <h3 className="text-gray-900 dark:text-white mb-4 font-semibold">Hóa đơn gần đây</h3>
-          <div className="space-y-3">
-            {recentInvoices.slice(0, 5).map((invoice: any) => (
-              <div key={invoice.id} className="flex items-center justify-between p-3 bg-gray-50 dark:bg-slate-800 rounded-lg">
-                <div className="flex items-center gap-3 flex-1">
-                  <div className={`w-2 h-2 rounded-full ${
-                    invoice.status === 'completed' ? 'bg-green-600' :
-                    invoice.status === 'pending' ? 'bg-yellow-600' :
-                    'bg-red-600'
-                  }`}></div>
-                  <div className="flex-1">
-                    <p className="text-sm font-medium text-gray-900 dark:text-white">{invoice.user}</p>
-                    <p className="text-xs text-gray-500">{invoice.amount.toLocaleString('vi-VN')} VNĐ</p>
-                  </div>
-                </div>
-                <span className="text-xs text-gray-500">{new Date(invoice.date).toLocaleDateString('vi-VN')}</span>
-              </div>
-            ))}
-          </div>
+      {/* Invoice Reconciliation Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-3">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
+            Tổng lệnh nạp
+          </p>
+          <p className="mt-1 font-mono text-xl font-bold tabular-nums text-[#0F172A]">
+            {(invoices.total || 0).toLocaleString("vi-VN")}
+          </p>
         </div>
-
-        {/* System Status */}
-        <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 p-6">
-          <h3 className="text-gray-900 dark:text-white mb-4 font-semibold">Trạng thái hệ thống</h3>
-          <div className="space-y-4">
-            {[
-              { label: "Server Status", value: systemStatus.server, percent: 100 },
-              { label: "Database", value: systemStatus.database, percent: 98 },
-              { label: "API Response", value: systemStatus.apiResponse, percent: 95 },
-              { label: "Uptime", value: `${systemStatus.uptime}%`, percent: systemStatus.uptime },
-            ].map((status, index) => {
-              const isHealthy = status.percent >= 95;
-              return (
-                <div key={index}>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm text-gray-700 dark:text-gray-300">{status.label}</span>
-                    <span className={`text-sm font-medium ${isHealthy ? 'text-green-600' : 'text-yellow-600'}`}>
-                      {status.value}
-                    </span>
-                  </div>
-                  <div className="w-full bg-gray-200 dark:bg-slate-700 rounded-full h-2">
-                    <div
-                      className={`h-2 rounded-full ${isHealthy ? 'bg-green-600' : 'bg-yellow-600'}`}
-                      style={{ width: `${status.percent}%` }}
-                    ></div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+        <div className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-3">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
+            Đã cộng ví
+          </p>
+          <p className="mt-1 font-mono text-xl font-bold tabular-nums text-[#059669]">
+            {(invoices.completed || 0).toLocaleString("vi-VN")}
+          </p>
+        </div>
+        <div className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-3">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
+            Chờ đối soát
+          </p>
+          <p className="mt-1 font-mono text-xl font-bold tabular-nums text-[#D97706]">
+            {(invoices.pending || 0).toLocaleString("vi-VN")}
+          </p>
+        </div>
+        <div className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-3">
+          <p className="text-[11px] font-medium uppercase tracking-wider text-[#64748B]">
+            Hủy / Hết hạn
+          </p>
+          <p className="mt-1 font-mono text-xl font-bold tabular-nums text-[#DC2626]">
+            {(invoices.failed || 0).toLocaleString("vi-VN")}
+          </p>
         </div>
       </div>
 
-      {/* Invoice Summary */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 rounded-lg border border-gray-200 dark:border-slate-700 p-4">
-          <p className="text-xs text-gray-600 dark:text-gray-400 uppercase">Tổng hóa đơn</p>
-          <p className="text-2xl font-bold text-gray-900 dark:text-white mt-1">{invoices.total}</p>
+      {/* Live Operational Tables */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+        {/* Recent Deposit Invoices */}
+        <div className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
+          <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[#0F172A]">
+                Giao dịch nạp gần đây
+              </h2>
+              <p className="text-xs text-[#64748B]">
+                5 lệnh nạp ví mới nhất trên hệ thống
+              </p>
+            </div>
+            <Receipt className="size-4 text-[#64748B]" strokeWidth={1.75} />
+          </div>
+
+          {recentInvoices.length === 0 ? (
+            <EmptyState
+              icon={Receipt}
+              title="Chưa có hóa đơn nạp"
+              description="Các giao dịch nạp ví mới sẽ tự động hiển thị tại đây."
+              className="rounded-none border-0 py-8"
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Khách hàng</TableHead>
+                  <TableHead className="text-right">Số tiền</TableHead>
+                  <TableHead className="text-center">Trạng thái</TableHead>
+                  <TableHead className="text-right">Ngày tạo</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {recentInvoices.slice(0, 5).map((invoice: any, idx: number) => (
+                  <TableRow key={invoice.id || idx}>
+                    <TableCell className="max-w-[160px] truncate font-medium text-[#0F172A]">
+                      {invoice.user || "Khách hàng"}
+                    </TableCell>
+                    <TableCell className="text-right font-mono font-semibold tabular-nums text-[#0F172A]">
+                      {(Number(invoice.amount) || 0).toLocaleString("vi-VN")}đ
+                    </TableCell>
+                    <TableCell className="text-center">
+                      {renderInvoiceStatus(invoice.status)}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-xs tabular-nums text-[#64748B]">
+                      {invoice.date
+                        ? new Date(invoice.date).toLocaleDateString("vi-VN")
+                        : "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </div>
-        <div className="bg-white dark:bg-slate-900 rounded-lg border border-gray-200 dark:border-slate-700 p-4">
-          <p className="text-xs text-gray-600 dark:text-gray-400 uppercase">Hoàn thành</p>
-          <p className="text-2xl font-bold text-green-600 mt-1">{invoices.completed}</p>
-        </div>
-        <div className="bg-white dark:bg-slate-900 rounded-lg border border-gray-200 dark:border-slate-700 p-4">
-          <p className="text-xs text-gray-600 dark:text-gray-400 uppercase">Đang chờ</p>
-          <p className="text-2xl font-bold text-yellow-600 mt-1">{invoices.pending}</p>
-        </div>
-        <div className="bg-white dark:bg-slate-900 rounded-lg border border-gray-200 dark:border-slate-700 p-4">
-          <p className="text-xs text-gray-600 dark:text-gray-400 uppercase">Thất bại</p>
-          <p className="text-2xl font-bold text-red-600 mt-1">{invoices.failed}</p>
+
+        {/* Recent Orders */}
+        <div className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
+          <div className="flex items-center justify-between border-b border-[#E2E8F0] px-4 py-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[#0F172A]">
+                Đơn hàng phát sinh gần đây
+              </h2>
+              <p className="text-xs text-[#64748B]">
+                5 đơn mua tài khoản mới nhất
+              </p>
+            </div>
+            <ShoppingBag className="size-4 text-[#64748B]" strokeWidth={1.75} />
+          </div>
+
+          {recentOrders.length === 0 ? (
+            <EmptyState
+              icon={ShoppingBag}
+              title="Chưa có đơn hàng mới"
+              description="Các đơn mua tài khoản sẽ xuất hiện ngay khi khách thanh toán."
+              className="rounded-none border-0 py-8"
+            />
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Khách hàng / Sản phẩm</TableHead>
+                  <TableHead className="text-right">Tổng tiền</TableHead>
+                  <TableHead className="text-center">Trạng thái</TableHead>
+                  <TableHead className="text-right">Ngày tạo</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {recentOrders.slice(0, 5).map((ord: any, idx: number) => (
+                  <TableRow key={ord.id || ord._id || idx}>
+                    <TableCell className="max-w-[180px]">
+                      <p className="truncate text-xs font-medium text-[#0F172A]">
+                        {ord.user || ord.userEmail || "Khách hàng"}
+                      </p>
+                      {ord.product && (
+                        <p className="truncate text-[11px] text-[#64748B]">
+                          {ord.product}
+                        </p>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-right font-mono font-semibold tabular-nums text-[#0F172A]">
+                      {(Number(ord.amount ?? ord.totalPrice) || 0).toLocaleString("vi-VN")}đ
+                    </TableCell>
+                    <TableCell className="text-center">
+                      {renderOrderStatus(ord.status || "completed")}
+                    </TableCell>
+                    <TableCell className="text-right font-mono text-xs tabular-nums text-[#64748B]">
+                      {ord.date || ord.createdAt
+                        ? new Date(ord.date || ord.createdAt).toLocaleDateString("vi-VN")
+                        : "—"}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
         </div>
       </div>
     </div>

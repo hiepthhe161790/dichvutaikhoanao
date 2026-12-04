@@ -1,18 +1,22 @@
 "use client";
 
 import { Fragment, useState, useEffect } from "react";
-import {
-  PlusIcon,
-  PencilSquareIcon,
-  TrashIcon,
-  BuildingLibraryIcon,
-  EyeIcon,
-  EyeSlashIcon,
-  QrCodeIcon,
-} from "@heroicons/react/24/outline";
+import { Plus, Pencil, Trash2, Landmark, Eye, EyeOff, QrCode } from "lucide-react";
 import { toast } from "sonner";
 import { BankAccountModal } from "../components/BankAccountModal";
 import VietQRCode from "@/app/components/VietQRCode";
+import { Button } from "@/app/components/ui/button";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import { ConfirmDialog } from "@/app/components/ui/confirm-dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/app/components/ui/table";
 
 interface BankAccount {
   _id: string;
@@ -32,7 +36,8 @@ export function BankAccountsPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editAccount, setEditAccount] = useState<BankAccount | null>(null);
   const [qrPreviewId, setQrPreviewId] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BankAccount | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const fetchAccounts = async () => {
     try {
@@ -41,9 +46,9 @@ export function BankAccountsPage() {
         credentials: "include",
       });
       const data = await res.json();
-      if (data.success) setAccounts(data.data);
-    } catch (err) {
-      toast.error("Không thể tải danh sách tài khoản");
+      if (data.success) setAccounts(data.data || []);
+    } catch {
+      toast.error("Không thể tải danh sách tài khoản ngân hàng");
     } finally {
       setLoading(false);
     }
@@ -63,29 +68,30 @@ export function BankAccountsPage() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      toast.success(account.isActive ? "Đã tắt tài khoản" : "Đã bật tài khoản");
+      toast.success(account.isActive ? "Đã tạm ẩn tài khoản ngân hàng" : "Đã bật hiển thị tài khoản");
       fetchAccounts();
     } catch (err: any) {
-      toast.error(err.message || "Lỗi cập nhật");
+      toast.error(err.message || "Lỗi cập nhật trạng thái");
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Xác nhận xóa tài khoản ngân hàng này?")) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
     try {
-      setDeleting(id);
-      const res = await fetch(`/api/admin/bank-accounts?id=${id}`, {
+      setDeleting(true);
+      const res = await fetch(`/api/admin/bank-accounts?id=${deleteTarget._id}`, {
         method: "DELETE",
         credentials: "include",
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      toast.success("Đã xóa tài khoản");
+      toast.success("Đã xóa tài khoản ngân hàng");
+      setDeleteTarget(null);
       fetchAccounts();
     } catch (err: any) {
       toast.error(err.message || "Lỗi xóa tài khoản");
     } finally {
-      setDeleting(null);
+      setDeleting(false);
     }
   };
 
@@ -104,212 +110,191 @@ export function BankAccountsPage() {
     setEditAccount(null);
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center h-64">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600" />
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
+    <div className="space-y-4">
+      {/* Header & Guidance */}
+      <div className="flex flex-col gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <BuildingLibraryIcon className="w-6 h-6 text-blue-600" />
-            Tài khoản ngân hàng nhận tiền
+          <h2 className="text-sm font-semibold text-[#0F172A]">
+            Tài khoản ngân hàng nhận chuyển khoản thủ công
           </h2>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Quản lý tài khoản ngân hàng hiển thị QR VietQR cho người dùng nạp tiền thủ công
+          <p className="mt-0.5 text-xs text-[#64748B]">
+            Hệ thống tự động tạo mã QR VietQR theo từng ngân hàng. Các lệnh chuyển khoản thủ công sẽ chờ duyệt tại mục Giao dịch nạp.
           </p>
         </div>
-        <button
-          onClick={handleAdd}
-          className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-xl hover:shadow-lg transition-all font-medium text-sm"
-        >
-          <PlusIcon className="w-4 h-4" />
-          Thêm tài khoản
-        </button>
-      </div>
 
-      {/* Info banner */}
-      <div className="flex items-start gap-3 p-4 bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-xl">
-        <QrCodeIcon className="w-5 h-5 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
-        <div className="text-sm text-blue-700 dark:text-blue-300">
-          <strong>Hướng dẫn:</strong> Thêm tài khoản ngân hàng của bạn. Hệ thống sẽ tự động tạo mã QR VietQR
-          cho mỗi tài khoản. Người dùng sẽ chọn tài khoản và quét mã QR để chuyển khoản thủ công.
-          Admin cần duyệt giao dịch trong trang <strong>Payments</strong>.
-        </div>
+        <Button onClick={handleAdd}>
+          <Plus className="size-4" strokeWidth={1.75} />
+          Thêm ngân hàng
+        </Button>
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 overflow-hidden">
-        {accounts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-16 text-gray-400">
-            <BuildingLibraryIcon className="w-16 h-16 mb-4 opacity-30" />
-            <p className="text-lg font-medium">Chưa có tài khoản ngân hàng nào</p>
-            <p className="text-sm mt-1">Thêm tài khoản để bắt đầu nhận thanh toán thủ công</p>
-            <button
-              onClick={handleAdd}
-              className="mt-4 flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-sm"
-            >
-              <PlusIcon className="w-4 h-4" />
-              Thêm tài khoản đầu tiên
-            </button>
+      <div className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
+        {loading ? (
+          <div className="space-y-2.5 p-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
           </div>
+        ) : accounts.length === 0 ? (
+          <EmptyState
+            icon={Landmark}
+            title="Chưa cấu hình tài khoản ngân hàng"
+            description="Thêm tài khoản ngân hàng thụ hưởng để khách hàng có thể quét mã VietQR nạp tiền thủ công."
+            action={
+              <Button size="sm" onClick={handleAdd}>
+                <Plus className="size-4" strokeWidth={1.75} />
+                Thêm tài khoản đầu tiên
+              </Button>
+            }
+            className="rounded-none border-0"
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gray-50 dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-                <tr>
-                  <th className="px-6 py-4 text-left text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider">
-                    Ngân hàng
-                  </th>
-                  <th className="px-6 py-4 text-left text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider">
-                    Số tài khoản
-                  </th>
-                  <th className="px-6 py-4 text-left text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider">
-                    Chủ tài khoản
-                  </th>
-                  <th className="px-6 py-4 text-center text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider">
-                    Trạng thái
-                  </th>
-                  <th className="px-6 py-4 text-center text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider">
-                    Preview QR
-                  </th>
-                  <th className="px-6 py-4 text-center text-xs font-bold text-gray-600 dark:text-gray-300 uppercase tracking-wider">
-                    Actions
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
-                {accounts.map((acc) => (
-                  <Fragment key={acc._id}>
-                    <tr
-                      className="hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors"
-                    >
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-indigo-600 rounded-xl flex items-center justify-center flex-shrink-0">
-                            <BuildingLibraryIcon className="w-5 h-5 text-white" />
-                          </div>
-                          <div>
-                            <p className="font-semibold text-gray-900 dark:text-white text-sm">
-                              {acc.bankName}
-                            </p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400 font-mono uppercase">
-                              {acc.bankCode}
-                            </p>
-                          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Ngân hàng</TableHead>
+                <TableHead>Số tài khoản</TableHead>
+                <TableHead>Chủ tài khoản</TableHead>
+                <TableHead className="text-center">Trạng thái</TableHead>
+                <TableHead className="text-center">Mã VietQR</TableHead>
+                <TableHead className="text-right">Thao tác</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {accounts.map((acc) => (
+                <Fragment key={acc._id}>
+                  <TableRow>
+                    <TableCell>
+                      <div className="flex items-center gap-2.5">
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]">
+                          <Landmark className="size-4" strokeWidth={1.75} />
                         </div>
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className="font-mono text-gray-900 dark:text-white font-medium">
-                          {acc.accountNumber}
-                        </span>
-                      </td>
-                      <td className="px-6 py-4">
-                        <span className="text-gray-900 dark:text-white font-medium uppercase">
-                          {acc.accountName}
-                        </span>
-                        {acc.note && (
-                          <p className="text-xs text-gray-400 mt-0.5">{acc.note}</p>
+                        <div>
+                          <p className="font-medium text-[#0F172A]">{acc.bankName}</p>
+                          <p className="font-mono text-[11px] uppercase text-[#64748B]">
+                            {acc.bankCode}
+                          </p>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-mono font-semibold tabular-nums text-[#0F172A]">
+                      {acc.accountNumber}
+                    </TableCell>
+                    <TableCell>
+                      <p className="font-medium uppercase text-[#0F172A]">
+                        {acc.accountName}
+                      </p>
+                      {acc.note && (
+                        <p className="text-xs text-[#64748B]">{acc.note}</p>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleActive(acc)}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                          acc.isActive
+                            ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]"
+                            : "border-[#E2E8F0] bg-[#F8FAFC] text-[#64748B]"
+                        }`}
+                      >
+                        {acc.isActive ? (
+                          <Eye className="size-3.5" strokeWidth={1.75} />
+                        ) : (
+                          <EyeOff className="size-3.5" strokeWidth={1.75} />
                         )}
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                        <button
-                          onClick={() => handleToggleActive(acc)}
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium transition-colors ${acc.isActive
-                              ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 hover:bg-green-200"
-                              : "bg-gray-100 text-gray-500 dark:bg-slate-700 dark:text-gray-400 hover:bg-gray-200"
-                            }`}
+                        {acc.isActive ? "Đang hiển thị" : "Đang ẩn"}
+                      </button>
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <Button
+                        variant="outline"
+                        size="xs"
+                        onClick={() =>
+                          setQrPreviewId(qrPreviewId === acc._id ? null : acc._id)
+                        }
+                      >
+                        <QrCode className="size-3.5" strokeWidth={1.75} />
+                        {qrPreviewId === acc._id ? "Ẩn QR" : "Xem QR"}
+                      </Button>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="inline-flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => handleEdit(acc)}
+                          title="Chỉnh sửa"
                         >
-                          {acc.isActive ? (
-                            <>
-                              <EyeIcon className="w-3.5 h-3.5" />
-                              Đang hiện
-                            </>
-                          ) : (
-                            <>
-                              <EyeSlashIcon className="w-3.5 h-3.5" />
-                              Đang ẩn
-                            </>
-                          )}
-                        </button>
-                      </td>
-                      <td className="px-6 py-4 text-center">
-                        <button
-                          onClick={() =>
-                            setQrPreviewId(qrPreviewId === acc._id ? null : acc._id)
-                          }
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-400 rounded-full text-xs font-medium hover:bg-purple-200 transition-colors"
+                          <Pencil className="size-3.5" strokeWidth={1.75} />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => setDeleteTarget(acc)}
+                          title="Xóa tài khoản"
+                          className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
                         >
-                          <QrCodeIcon className="w-3.5 h-3.5" />
-                          {qrPreviewId === acc._id ? "Ẩn QR" : "Xem QR"}
-                        </button>
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center justify-center gap-2">
-                          <button
-                            onClick={() => handleEdit(acc)}
-                            className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
-                            title="Chỉnh sửa"
-                          >
-                            <PencilSquareIcon className="w-4 h-4" />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(acc._id)}
-                            disabled={deleting === acc._id}
-                            className="p-2 text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors disabled:opacity-50"
-                            title="Xóa"
-                          >
-                            {deleting === acc._id ? (
-                              <div className="w-4 h-4 border-2 border-red-500/30 border-t-red-500 rounded-full animate-spin" />
-                            ) : (
-                              <TrashIcon className="w-4 h-4" />
-                            )}
-                          </button>
+                          <Trash2 className="size-3.5" strokeWidth={1.75} />
+                        </Button>
+                      </div>
+                    </TableCell>
+                  </TableRow>
+
+                  {qrPreviewId === acc._id && (
+                    <TableRow className="bg-[#F8FAFC] hover:bg-[#F8FAFC]">
+                      <TableCell colSpan={6} className="py-4">
+                        <div className="flex flex-col items-center gap-2">
+                          <p className="text-xs font-medium text-[#475569]">
+                            Mã QR VietQR mẫu — {acc.bankName} (
+                            <span className="font-mono tabular-nums">
+                              {acc.accountNumber}
+                            </span>
+                            )
+                          </p>
+                          <VietQRCode
+                            bankCode={acc.bankCode}
+                            accountNumber={acc.accountNumber}
+                            accountName={acc.accountName}
+                            size="compact2"
+                            className="max-h-72 rounded-xl border border-[#E2E8F0] bg-white p-2"
+                          />
+                          <p className="text-[11px] text-[#64748B]">
+                            Khi khách tạo lệnh nạp, hệ thống sẽ tự động gắn số tiền và nội dung chuyển khoản riêng.
+                          </p>
                         </div>
-                      </td>
-                    </tr>
-                    {/* QR Preview Row */}
-                    {qrPreviewId === acc._id && (
-                      <tr key={`${acc._id}-qr`} className="bg-purple-50 dark:bg-purple-900/10">
-                        <td colSpan={6} className="px-6 py-4">
-                          <div className="flex flex-col items-center gap-3">
-                            <p className="text-sm font-medium text-purple-700 dark:text-purple-400">
-                              Preview QR VietQR – {acc.bankName} ({acc.accountNumber})
-                            </p>
-                            <VietQRCode
-                              bankCode={acc.bankCode}
-                              accountNumber={acc.accountNumber}
-                              accountName={acc.accountName}
-                              size="compact2"
-                              className="max-h-80 rounded-xl shadow-md"
-                            />
-                            <p className="text-xs text-gray-500">
-                              QR thực tế sẽ có thêm số tiền & nội dung chuyển khoản
-                            </p>
-                          </div>
-                        </td>
-                      </tr>
-                    )}
-                  </Fragment>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                </Fragment>
+              ))}
+            </TableBody>
+          </Table>
         )}
       </div>
 
-      {/* Modal */}
       <BankAccountModal
         isOpen={isModalOpen}
         onClose={handleModalClose}
         onSuccess={fetchAccounts}
         editData={editAccount}
+      />
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Xóa tài khoản ngân hàng?"
+        description={
+          deleteTarget
+            ? `Xóa tài khoản ${deleteTarget.bankName} (${deleteTarget.accountNumber}) khỏi danh sách nhận tiền.`
+            : undefined
+        }
+        confirmText="Xóa tài khoản"
+        variant="destructive"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
       />
     </div>
   );

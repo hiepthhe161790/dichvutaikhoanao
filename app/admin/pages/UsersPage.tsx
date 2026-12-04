@@ -1,9 +1,23 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { Pencil, Trash2, Plus, Wallet, Search, Users } from "lucide-react";
 import { AdminUser } from "../types";
-import { PencilIcon, TrashIcon, PlusIcon, WalletIcon } from "@heroicons/react/24/outline";
 import { toast } from "sonner";
+import { Button } from "@/app/components/ui/button";
+import { Input } from "@/app/components/ui/input";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import { ConfirmDialog } from "@/app/components/ui/confirm-dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/app/components/ui/table";
 
 interface UsersPageProps {
   onOpenUserModal: (user?: AdminUser, onSuccess?: () => void) => void;
@@ -20,6 +34,9 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
   const [limit, setLimit] = useState(20);
   const [totalUsers, setTotalUsers] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const fetchUsers = useCallback(async () => {
     try {
@@ -38,7 +55,11 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
         setUserList(
           (data.data || []).map((u: any) => ({
             id: u._id,
-            name: u.fullName || u.username || u.email?.split("@")[0] || "Người dùng",
+            name:
+              u.fullName ||
+              u.username ||
+              u.email?.split("@")[0] ||
+              "Người dùng",
             email: u.email,
             avatar: u.avatar,
             phone: u.phone || "",
@@ -76,88 +97,89 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
     return () => clearTimeout(timer);
   }, [fetchUsers]);
 
-  const handleDelete = async (userId: string, userName: string) => {
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa người dùng "${userName}"?`)) return;
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
     try {
-      const res = await fetch(`/api/admin/user/${userId}`, { method: "DELETE" });
+      setDeleting(true);
+      const res = await fetch(`/api/admin/user/${deleteTarget.id}`, {
+        method: "DELETE",
+      });
       const data = await res.json();
       if (res.ok && data.success) {
         toast.success("Đã xóa người dùng thành công");
+        setDeleteTarget(null);
         fetchUsers();
       } else {
         toast.error(data.error || "Lỗi khi xóa người dùng");
       }
     } catch {
       toast.error("Lỗi khi xóa người dùng");
+    } finally {
+      setDeleting(false);
     }
   };
 
-  const getRoleBadge = (role: string) => {
-    const badges: Record<string, string> = {
-      admin: "bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400",
-      staff: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
-      seller: "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400",
-      customer: "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300",
-    };
-    return badges[role] || badges.customer;
-  };
-
-  const getRoleLabel = (role: string) => {
+  const renderRoleBadge = (role: string) => {
     const labels: Record<string, string> = {
       admin: "Admin",
       staff: "Nhân viên",
       seller: "Đại lý",
       customer: "Khách hàng",
     };
-    return labels[role] || role;
+    const variant =
+      role === "admin"
+        ? "default"
+        : role === "staff"
+        ? "info"
+        : role === "seller"
+        ? "warning"
+        : "secondary";
+    return <Badge variant={variant}>{labels[role] || role}</Badge>;
   };
 
-  const getStatusBadge = (status: string) => {
-    if (status === "active") {
-      return "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400";
-    }
-    if (status === "pending") {
-      return "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400";
-    }
-    return "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400";
-  };
-
-  const getStatusLabel = (status: string) => {
-    if (status === "active") return "Hoạt động";
-    if (status === "pending") return "Chờ duyệt";
-    return "Đã khóa";
+  const renderStatusBadge = (status: string) => {
+    if (status === "active") return <Badge variant="success">Hoạt động</Badge>;
+    if (status === "pending") return <Badge variant="warning">Chờ duyệt</Badge>;
+    return <Badge variant="destructive">Đã khóa</Badge>;
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h3 className="text-gray-900 dark:text-white text-2xl font-bold">Quản lý người dùng</h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-            Quản lý tài khoản khách hàng, phân quyền và điều chỉnh số dư ví
-          </p>
-        </div>
-        <button
-          onClick={() => onOpenUserModal(undefined, fetchUsers)}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-lg hover:shadow-lg transition-all text-sm font-medium"
-        >
-          <PlusIcon className="w-5 h-5" />
-          Thêm người dùng
-        </button>
-      </div>
+    <div className="space-y-4">
+      {/* Toolbar */}
+      <div className="rounded-xl border border-[#E2E8F0] bg-white p-4 space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1 max-w-md">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-[#94A3B8]"
+              strokeWidth={1.75}
+            />
+            <Input
+              type="text"
+              placeholder="Tìm theo email, họ tên, số điện thoại..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="pl-9"
+            />
+          </div>
 
-      {/* Filters & Search */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow p-4 space-y-4 border border-gray-200 dark:border-slate-700">
-        <div className="flex flex-col lg:flex-row gap-4 items-start lg:items-center justify-between">
-          <div className="flex flex-wrap gap-2 w-full lg:w-auto">
+          <Button onClick={() => onOpenUserModal(undefined, fetchUsers)}>
+            <Plus className="size-4" strokeWidth={1.75} />
+            Thêm người dùng
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             <select
               value={roleFilter}
               onChange={(e) => {
                 setRoleFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-white text-sm"
+              className="flex h-9 rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#059669]"
             >
               <option value="">Tất cả vai trò</option>
               <option value="customer">Khách hàng</option>
@@ -171,7 +193,7 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
                 setStatusFilter(e.target.value);
                 setCurrentPage(1);
               }}
-              className="px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-white text-sm"
+              className="flex h-9 rounded-lg border border-[#E2E8F0] bg-white px-3 text-sm text-[#0F172A] outline-none focus:border-[#059669]"
             >
               <option value="">Tất cả trạng thái</option>
               <option value="active">Đang hoạt động</option>
@@ -180,192 +202,190 @@ export function UsersPage({ onOpenUserModal }: UsersPageProps) {
             </select>
           </div>
 
-          <div className="w-full lg:w-80">
-            <input
-              type="text"
-              placeholder="Tìm email, họ tên, số điện thoại..."
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full px-4 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-white placeholder-gray-500 focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all text-sm"
-            />
-          </div>
-        </div>
-        <div className="text-sm text-gray-600 dark:text-gray-400">
-          Tìm thấy <span className="font-semibold text-gray-900 dark:text-white">{totalUsers}</span> người dùng
+          <span className="text-xs text-[#64748B]">
+            Tổng:{" "}
+            <strong className="font-mono font-semibold tabular-nums text-[#0F172A]">
+              {totalUsers}
+            </strong>{" "}
+            tài khoản
+          </span>
         </div>
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-              <tr>
-                <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Người dùng
-                </th>
-                <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Liên hệ
-                </th>
-                <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Vai trò
-                </th>
-                <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Trạng thái
-                </th>
-                <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Khuyến mãi
-                </th>
-                <th className="px-6 py-4 text-right text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Số dư ví
-                </th>
-                <th className="px-6 py-4 text-left text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Ngày tạo
-                </th>
-                <th className="px-6 py-4 text-center text-xs text-gray-600 dark:text-gray-300 uppercase tracking-wider font-bold">
-                  Hành động
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
-              {userList.map((user, index) => (
-                <tr
-                  key={user.id}
-                  className={`hover:bg-gray-50 dark:hover:bg-slate-800 transition-colors ${
-                    index % 2 === 0 ? "bg-white dark:bg-slate-900" : "bg-gray-50/50 dark:bg-slate-800/50"
-                  }`}
-                >
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-3">
-                      {user.avatar ? (
+      <div className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
+        {loading && userList.length === 0 ? (
+          <div className="space-y-2.5 p-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-11 w-full" />
+            ))}
+          </div>
+        ) : userList.length === 0 ? (
+          <EmptyState
+            icon={Users}
+            title="Không tìm thấy người dùng"
+            description="Thử thay đổi từ khóa tìm kiếm hoặc bộ lọc vai trò."
+            className="rounded-none border-0"
+          />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Người dùng</TableHead>
+                <TableHead>Liên hệ</TableHead>
+                <TableHead className="text-center">Vai trò</TableHead>
+                <TableHead className="text-center">Trạng thái</TableHead>
+                <TableHead className="text-center">KM riêng</TableHead>
+                <TableHead className="text-right">Số dư ví</TableHead>
+                <TableHead>Ngày tạo</TableHead>
+                <TableHead className="text-right">Thao tác</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {userList.map((u) => (
+                <TableRow key={u.id}>
+                  <TableCell>
+                    <div className="flex items-center gap-2.5">
+                      {u.avatar ? (
                         <img
-                          src={user.avatar}
-                          alt={user.name}
-                          className="w-10 h-10 rounded-full object-cover ring-2 ring-gray-200 dark:ring-slate-700 shrink-0"
+                          src={u.avatar}
+                          alt={u.name}
+                          className="size-8 shrink-0 rounded-lg border border-[#E2E8F0] object-cover"
                         />
                       ) : (
-                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-bold flex items-center justify-center shrink-0 text-sm">
-                          {user.name.charAt(0).toUpperCase()}
+                        <div className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] font-mono text-xs font-semibold text-[#059669]">
+                          {u.name.charAt(0).toUpperCase()}
                         </div>
                       )}
-                      <span className="text-gray-900 dark:text-white font-medium">{user.name}</span>
+                      <span className="font-medium text-[#0F172A]">{u.name}</span>
                     </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex flex-col">
-                      <span className="text-sm text-gray-800 dark:text-gray-200">{user.email}</span>
-                      {user.phone && (
-                        <span className="text-xs text-gray-500 dark:text-gray-400">{user.phone}</span>
-                      )}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-center">
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium ${getRoleBadge(user.role)}`}>
-                      {getRoleLabel(user.role)}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-center">
-                    <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusBadge(user.status)}`}>
-                      {getStatusLabel(user.status)}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-center">
-                    <span className="px-3 py-1 rounded-full text-xs font-medium bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
-                      +{user.bonusPercentage || 0}%
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 text-right text-gray-900 dark:text-white font-semibold whitespace-nowrap">
-                    {user.balance.toLocaleString("vi-VN")}đ
-                  </td>
-                  <td className="px-6 py-4 text-gray-700 dark:text-gray-300 text-sm whitespace-nowrap">
-                    {user.createdAt}
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="flex items-center justify-center gap-1.5">
-                      <button
-                        onClick={() => onOpenUserModal(user, fetchUsers)}
-                        className="p-2 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-900/20 rounded-lg transition-colors"
-                        title="Cộng / Trừ số dư & Sửa thông tin"
+                  </TableCell>
+                  <TableCell>
+                    <p className="text-xs font-medium text-[#0F172A]">{u.email}</p>
+                    {u.phone && (
+                      <p className="font-mono text-xs tabular-nums text-[#64748B]">
+                        {u.phone}
+                      </p>
+                    )}
+                  </TableCell>
+                  <TableCell className="text-center">
+                    {renderRoleBadge(u.role)}
+                  </TableCell>
+                  <TableCell className="text-center">
+                    {renderStatusBadge(u.status)}
+                  </TableCell>
+                  <TableCell className="text-center">
+                    <Badge
+                      variant={
+                        (u.bonusPercentage || 0) > 0 ? "success" : "outline"
+                      }
+                      className="font-mono tabular-nums"
+                    >
+                      +{u.bonusPercentage || 0}%
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right font-mono font-semibold tabular-nums text-[#0F172A] whitespace-nowrap">
+                    {u.balance.toLocaleString("vi-VN")}đ
+                  </TableCell>
+                  <TableCell className="font-mono text-xs tabular-nums text-[#64748B] whitespace-nowrap">
+                    {u.createdAt}
+                  </TableCell>
+                  <TableCell className="text-right">
+                    <div className="inline-flex items-center justify-end gap-1">
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => onOpenUserModal(u, fetchUsers)}
+                        title="Cộng / Trừ số dư ví"
+                        className="text-[#059669] hover:bg-[#ECFDF5] hover:text-[#059669]"
                       >
-                        <WalletIcon className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => onOpenUserModal(user, fetchUsers)}
-                        className="p-2 text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20 rounded-lg transition-colors"
-                        title="Chỉnh sửa"
+                        <Wallet className="size-3.5" strokeWidth={1.75} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => onOpenUserModal(u, fetchUsers)}
+                        title="Chỉnh sửa thông tin"
                       >
-                        <PencilIcon className="w-4 h-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(user.id, user.name)}
-                        className="p-2 text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+                        <Pencil className="size-3.5" strokeWidth={1.75} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => setDeleteTarget(u)}
                         title="Xóa người dùng"
+                        className="text-[#DC2626] hover:bg-[#FEF2F2] hover:text-[#DC2626]"
                       >
-                        <TrashIcon className="w-4 h-4" />
-                      </button>
+                        <Trash2 className="size-3.5" strokeWidth={1.75} />
+                      </Button>
                     </div>
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ))}
-            </tbody>
-          </table>
-          {loading && (
-            <div className="p-6 text-center text-gray-500 dark:text-gray-400">
-              Đang tải danh sách người dùng...
+            </TableBody>
+          </Table>
+        )}
+
+        {!loading && totalUsers > 0 && (
+          <div className="flex flex-col items-center justify-between gap-3 border-t border-[#E2E8F0] px-4 py-3 sm:flex-row">
+            <div className="flex items-center gap-2 text-xs text-[#64748B]">
+              <span>Hiển thị</span>
+              <select
+                value={limit}
+                onChange={(e) => {
+                  setLimit(Number(e.target.value));
+                  setCurrentPage(1);
+                }}
+                className="h-8 rounded-lg border border-[#E2E8F0] bg-white px-2 font-mono text-xs tabular-nums text-[#0F172A]"
+              >
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+              </select>
+              <span>mục / trang</span>
             </div>
-          )}
-          {!loading && userList.length === 0 && (
-            <div className="p-8 text-center text-gray-500 dark:text-gray-400">
-              Không tìm thấy người dùng nào phù hợp
+
+            <div className="flex items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage === 1}
+              >
+                Trước
+              </Button>
+              <span className="px-2 font-mono text-xs tabular-nums text-[#475569]">
+                Trang <strong className="text-[#0F172A]">{currentPage}</strong> /{" "}
+                {totalPages}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage === totalPages}
+              >
+                Sau
+              </Button>
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
-      {/* Pagination */}
-      {!loading && totalUsers > 0 && (
-        <div className="flex flex-col sm:flex-row justify-between items-center gap-4 bg-white dark:bg-slate-900 rounded-xl shadow p-4 border border-gray-200 dark:border-slate-700">
-          <div className="flex items-center gap-2">
-            <label className="text-sm text-gray-600 dark:text-gray-400">Hiển thị:</label>
-            <select
-              value={limit}
-              onChange={(e) => {
-                setLimit(Number(e.target.value));
-                setCurrentPage(1);
-              }}
-              className="px-2 py-1 border border-gray-300 dark:border-slate-600 rounded bg-white dark:bg-slate-800 text-gray-900 dark:text-gray-100 text-sm"
-            >
-              <option value={10}>10</option>
-              <option value={20}>20</option>
-              <option value={50}>50</option>
-              <option value={100}>100</option>
-            </select>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
-              className="px-3 py-1 border border-gray-300 dark:border-slate-600 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 text-sm text-gray-900 dark:text-white"
-            >
-              Trước
-            </button>
-            <span className="text-sm text-gray-600 dark:text-gray-400 mx-2">
-              Trang <span className="font-semibold text-gray-900 dark:text-white">{currentPage}</span> / {totalPages}
-            </span>
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
-              className="px-3 py-1 border border-gray-300 dark:border-slate-600 rounded-lg hover:bg-gray-100 dark:hover:bg-slate-800 disabled:opacity-50 text-sm text-gray-900 dark:text-white"
-            >
-              Sau
-            </button>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        title="Xóa tài khoản người dùng?"
+        description={
+          deleteTarget
+            ? `Bạn chắc chắn muốn xóa tài khoản "${deleteTarget.name}" (${deleteTarget.email})? Thao tác này không thể hoàn tác.`
+            : undefined
+        }
+        confirmText="Xóa người dùng"
+        variant="destructive"
+        loading={deleting}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

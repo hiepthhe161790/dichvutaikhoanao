@@ -29,6 +29,7 @@ import { AuditLogsPage } from "./pages/AuditLogsPage";
 import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
 import { useAuthContext } from "@/lib/context/AuthContext";
 import { hasPageAccess, Role } from "@/lib/config/permissions";
+import { Skeleton } from "@/app/components/ui/skeleton";
 
 function AdminContent() {
   const { user } = useAuthContext();
@@ -51,7 +52,7 @@ function AdminContent() {
     if (currentTab && currentTab !== activePage) {
       setActivePage(currentTab);
     }
-  }, [searchParams]);
+  }, [searchParams, activePage]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -70,8 +71,8 @@ function AdminContent() {
     window.history.pushState(null, "", `/admin?tab=${page}`);
   };
 
-  const handleOpenUserModal = (user?: AdminUser, onSuccess?: () => void) => {
-    setSelectedUser(user);
+  const handleOpenUserModal = (targetUser?: AdminUser, onSuccess?: () => void) => {
+    setSelectedUser(targetUser);
     userSuccessCallbackRef.current = onSuccess;
     setIsUserModalOpen(true);
   };
@@ -101,23 +102,23 @@ function AdminContent() {
   const getPageTitle = () => {
     const titles: Record<string, string> = {
       dashboard: "Tổng quan hệ thống",
-      users: "Quản lý người dùng",
-      products: "Quản lý sản phẩm",
-      accounts: "Quản lý kho tài khoản",
-      payments: "Quản lý giao dịch nạp tiền",
-      "card-deposits": "Quản lý & Duyệt thẻ cào",
-      providers: "Tích hợp API Ngoài",
-      categories: "Quản lý danh mục",
       reports: "Báo cáo & Thống kê",
-      settings: "Cấu hình hệ thống",
-      orders: "Quản lý đơn hàng tài khoản",
-      faq: "Quản lý câu hỏi thường gặp",
-      posts: "Quản lý bài viết",
-      support: "Quản lý yêu cầu hỗ trợ",
-      "service-pricing": "Quản lý bảng giá dịch vụ",
-      "service-orders": "Quản lý đơn dịch vụ",
-      "bank-accounts": "Quản lý tài khoản ngân hàng",
+      categories: "Danh mục sản phẩm",
+      products: "Danh sách sản phẩm",
+      accounts: "Kho tài khoản",
+      providers: "Nguồn API ngoài",
+      orders: "Đơn hàng tài khoản",
+      "service-orders": "Đơn hàng dịch vụ",
+      "service-pricing": "Bảng giá dịch vụ",
+      payments: "Giao dịch nạp tiền",
+      "card-deposits": "Duyệt thẻ cào",
+      "bank-accounts": "Ngân hàng nhận tiền",
+      users: "Người dùng & Số dư",
+      support: "Phiếu hỗ trợ khách hàng",
+      posts: "Bài viết & Tin tức",
+      faq: "Câu hỏi thường gặp",
       "audit-logs": "Nhật ký hoạt động",
+      settings: "Cài đặt hệ thống",
       docs: "Hướng dẫn vận hành",
     };
     return titles[effectiveActivePage] || "Tổng quan hệ thống";
@@ -170,7 +171,7 @@ function AdminContent() {
 
   return (
     <ProtectedRoute requiredRole="admin">
-      <div className="flex h-screen bg-gray-50 dark:bg-slate-950">
+      <div className="flex h-screen overflow-hidden bg-[#F8FAFC]">
         <AdminSidebar
           activePage={effectiveActivePage}
           onNavigate={handleNavigate}
@@ -178,11 +179,14 @@ function AdminContent() {
           onClose={() => setIsSidebarOpen(false)}
         />
 
-        <div className="flex-1 flex flex-col overflow-hidden md:ml-64">
-          <AdminNavbar title={getPageTitle()} onOpenSidebar={() => setIsSidebarOpen(true)} />
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <AdminNavbar
+            title={getPageTitle()}
+            onOpenSidebar={() => setIsSidebarOpen(true)}
+          />
 
-          <main className="flex-1 overflow-y-auto p-4 md:p-6">
-            {renderPage()}
+          <main className="flex-1 overflow-y-auto p-4 md:p-6 scrollbar-thin">
+            <div className="mx-auto max-w-[1400px]">{renderPage()}</div>
           </main>
         </div>
 
@@ -208,8 +212,17 @@ export default function AdminPage() {
   return (
     <Suspense
       fallback={
-        <div className="flex h-screen items-center justify-center bg-gray-50 dark:bg-slate-950">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+        <div className="flex h-screen bg-[#F8FAFC] p-6">
+          <div className="w-full space-y-4">
+            <Skeleton className="h-12 w-64" />
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-24 w-full" />
+            </div>
+            <Skeleton className="h-96 w-full" />
+          </div>
         </div>
       }
     >

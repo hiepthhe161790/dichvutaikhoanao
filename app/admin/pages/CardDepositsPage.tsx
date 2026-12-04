@@ -1,15 +1,29 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import {
-  CheckCircleIcon,
-  XCircleIcon,
-  ClockIcon,
-  ClipboardDocumentIcon,
-  ArrowPathIcon,
-  BanknotesIcon,
-} from "@heroicons/react/24/outline";
+import { Copy, RefreshCw, Ticket } from "lucide-react";
 import { toast } from "sonner";
+import { Button } from "@/app/components/ui/button";
+import { Badge } from "@/app/components/ui/badge";
+import { Skeleton } from "@/app/components/ui/skeleton";
+import { EmptyState } from "@/app/components/ui/empty-state";
+import { ConfirmDialog } from "@/app/components/ui/confirm-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/app/components/ui/dialog";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/app/components/ui/table";
 
 interface CardDepositItem {
   _id: string;
@@ -55,7 +69,7 @@ export function CardDepositsPage() {
   const [totalItems, setTotalItems] = useState(0);
   const [processingId, setProcessingId] = useState<string | null>(null);
 
-  // Reject modal state
+  const [approveTarget, setApproveTarget] = useState<CardDepositItem | null>(null);
   const [rejectTarget, setRejectTarget] = useState<CardDepositItem | null>(null);
   const [rejectReason, setRejectReason] = useState("");
 
@@ -96,32 +110,28 @@ export function CardDepositsPage() {
     toast.success(`Đã sao chép ${label}`);
   };
 
-  const handleApprove = async (card: CardDepositItem) => {
-    const userDisplay = card.userId?.fullName || card.userId?.email || "khách hàng";
-    if (
-      !window.confirm(
-        `Xác nhận DUYỆT thẻ ${card.cardType.toUpperCase()} mệnh giá ${card.amount.toLocaleString("vi-VN")}đ?\nHệ thống sẽ cộng ngay ${card.actualAmount.toLocaleString("vi-VN")}đ vào ví của ${userDisplay}.`
-      )
-    ) {
-      return;
-    }
+  const handleConfirmApprove = async () => {
+    if (!approveTarget) return;
+    const userDisplay =
+      approveTarget.userId?.fullName || approveTarget.userId?.email || "khách hàng";
 
     try {
-      setProcessingId(card._id);
+      setProcessingId(approveTarget._id);
       const res = await fetch("/api/admin/card", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          id: card._id,
+          id: approveTarget._id,
           status: "completed",
         }),
       });
       const data = await res.json();
       if (res.ok && data.success) {
         toast.success(
-          `Đã duyệt thẻ thành công (+${card.actualAmount.toLocaleString("vi-VN")}đ cho ${userDisplay})`
+          `Đã duyệt thẻ thành công (+${approveTarget.actualAmount.toLocaleString("vi-VN")}đ cho ${userDisplay})`
         );
+        setApproveTarget(null);
         window.dispatchEvent(new Event("invoiceUpdated"));
         fetchCards();
       } else {
@@ -152,7 +162,7 @@ export function CardDepositsPage() {
       });
       const data = await res.json();
       if (res.ok && data.success) {
-        toast.success("Đã từ chối thẻ cào");
+        toast.success("Đã từ chối yêu cầu nạp thẻ cào");
         setRejectTarget(null);
         setRejectReason("");
         window.dispatchEvent(new Event("invoiceUpdated"));
@@ -167,56 +177,21 @@ export function CardDepositsPage() {
     }
   };
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case "completed":
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400">
-            <CheckCircleIcon className="w-3.5 h-3.5" /> Thành công
-          </span>
-        );
-      case "failed":
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400">
-            <XCircleIcon className="w-3.5 h-3.5" /> Từ chối
-          </span>
-        );
-      default:
-        return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400">
-            <ClockIcon className="w-3.5 h-3.5" /> Chờ duyệt
-          </span>
-        );
-    }
+  const renderStatusBadge = (status: string) => {
+    if (status === "completed") return <Badge variant="success">Thành công</Badge>;
+    if (status === "failed") return <Badge variant="destructive">Từ chối</Badge>;
+    return <Badge variant="warning">Chờ duyệt</Badge>;
   };
 
-  const pendingOnPage = cards.filter((c) => c.status === "pending" || c.status === "processing").length;
+  const pendingOnPage = cards.filter(
+    (c) => c.status === "pending" || c.status === "processing"
+  ).length;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <h3 className="text-2xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
-            <BanknotesIcon className="w-7 h-7 text-blue-600" />
-            Quản lý & Duyệt thẻ cào
-          </h3>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
-            Kiểm tra Seri/Mã PIN, duyệt cộng tiền thực nhận tự động vào ví khách hàng hoặc từ chối kèm lý do
-          </p>
-        </div>
-        <button
-          onClick={fetchCards}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-white dark:bg-slate-800 border border-gray-300 dark:border-slate-600 rounded-lg text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors"
-        >
-          <ArrowPathIcon className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-          Làm mới
-        </button>
-      </div>
-
-      {/* Filters */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl shadow p-4 border border-gray-200 dark:border-slate-700 flex flex-col md:flex-row gap-3 items-start md:items-center justify-between">
-        <div className="flex flex-wrap gap-2">
+    <div className="space-y-4">
+      {/* Toolbar */}
+      <div className="flex flex-col gap-3 rounded-xl border border-[#E2E8F0] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap gap-1.5">
           {[
             { value: "all", label: "Tất cả" },
             { value: "pending", label: "Chờ duyệt" },
@@ -225,14 +200,15 @@ export function CardDepositsPage() {
           ].map((tab) => (
             <button
               key={tab.value}
+              type="button"
               onClick={() => {
                 setStatusFilter(tab.value);
                 setPage(1);
               }}
-              className={`px-3.5 py-2 rounded-lg text-sm font-medium transition-colors ${
+              className={`h-8 rounded-lg px-3 text-xs font-medium transition-colors ${
                 statusFilter === tab.value
-                  ? "bg-blue-600 text-white"
-                  : "bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700"
+                  ? "bg-[#059669] text-white"
+                  : "border border-[#E2E8F0] bg-white text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
               }`}
             >
               {tab.label}
@@ -240,14 +216,14 @@ export function CardDepositsPage() {
           ))}
         </div>
 
-        <div className="flex items-center gap-3 w-full md:w-auto">
+        <div className="flex flex-wrap items-center gap-2.5">
           <select
             value={cardTypeFilter}
             onChange={(e) => {
               setCardTypeFilter(e.target.value);
               setPage(1);
             }}
-            className="w-full md:w-auto px-3 py-2 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-white text-sm"
+            className="flex h-8 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs text-[#0F172A] outline-none focus:border-[#059669]"
           >
             {CARD_TYPES.map((ct) => (
               <option key={ct.value} value={ct.value}>
@@ -255,215 +231,256 @@ export function CardDepositsPage() {
               </option>
             ))}
           </select>
-          <span className="text-sm text-gray-500 dark:text-gray-400 whitespace-nowrap">
-            Tổng: <strong className="text-gray-900 dark:text-white">{totalItems}</strong>
+
+          <span className="text-xs text-[#64748B]">
+            Tổng:{" "}
+            <strong className="font-mono font-semibold tabular-nums text-[#0F172A]">
+              {totalItems}
+            </strong>
             {pendingOnPage > 0 && statusFilter === "all" && (
-              <span className="ml-2 text-yellow-600 dark:text-yellow-400 font-medium">
+              <span className="ml-1.5 font-medium text-[#D97706]">
                 ({pendingOnPage} chờ duyệt)
               </span>
             )}
           </span>
+
+          <Button variant="outline" size="sm" onClick={fetchCards}>
+            <RefreshCw
+              className={`size-3.5 ${loading ? "animate-spin" : ""}`}
+              strokeWidth={1.75}
+            />
+            Làm mới
+          </Button>
         </div>
       </div>
 
       {/* Table */}
-      <div className="bg-white dark:bg-slate-900 rounded-2xl shadow-md border border-gray-200 dark:border-slate-700 overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gray-50 dark:bg-slate-800 border-b border-gray-200 dark:border-slate-700">
-              <tr>
-                <th className="px-4 py-3.5 text-left text-xs font-bold uppercase text-gray-600 dark:text-gray-300">
-                  Khách hàng
-                </th>
-                <th className="px-4 py-3.5 text-center text-xs font-bold uppercase text-gray-600 dark:text-gray-300">
-                  Nhà mạng
-                </th>
-                <th className="px-4 py-3.5 text-left text-xs font-bold uppercase text-gray-600 dark:text-gray-300">
-                  Seri / Mã thẻ (PIN)
-                </th>
-                <th className="px-4 py-3.5 text-right text-xs font-bold uppercase text-gray-600 dark:text-gray-300">
-                  Mệnh giá / Thực nhận
-                </th>
-                <th className="px-4 py-3.5 text-center text-xs font-bold uppercase text-gray-600 dark:text-gray-300">
-                  Trạng thái
-                </th>
-                <th className="px-4 py-3.5 text-left text-xs font-bold uppercase text-gray-600 dark:text-gray-300">
-                  Thời gian
-                </th>
-                <th className="px-4 py-3.5 text-center text-xs font-bold uppercase text-gray-600 dark:text-gray-300">
-                  Thao tác
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200 dark:divide-slate-700">
-              {loading ? (
-                <tr>
-                  <td colSpan={7} className="px-6 py-10 text-center text-gray-500 dark:text-gray-400">
-                    Đang tải danh sách thẻ cào...
-                  </td>
-                </tr>
-              ) : cards.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="px-6 py-10 text-center text-gray-500 dark:text-gray-400">
-                    Chưa có yêu cầu nạp thẻ cào nào
-                  </td>
-                </tr>
-              ) : (
-                cards.map((card) => {
-                  const isPending = card.status === "pending" || card.status === "processing";
-                  const isBusy = processingId === card._id;
-                  return (
-                    <tr
-                      key={card._id}
-                      className="hover:bg-gray-50 dark:hover:bg-slate-800/70 transition-colors"
-                    >
-                      <td className="px-4 py-3.5">
-                        <div className="flex flex-col">
-                          <span className="text-sm font-medium text-gray-900 dark:text-white">
-                            {card.userId?.fullName || card.userId?.username || "Người dùng"}
-                          </span>
-                          <span className="text-xs text-gray-500 dark:text-gray-400">
-                            {card.userId?.email || "—"}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-center">
-                        <span className="px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-xs font-bold uppercase">
-                          {card.cardType}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="space-y-1 text-xs font-mono">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-gray-500 dark:text-gray-400">Seri:</span>
-                            <span className="text-gray-900 dark:text-white font-semibold">
-                              {card.serial}
-                            </span>
-                            <button
-                              onClick={() => copyText(card.serial, "số Seri")}
-                              className="p-0.5 text-gray-400 hover:text-blue-600"
-                              title="Sao chép Seri"
-                            >
-                              <ClipboardDocumentIcon className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-gray-500 dark:text-gray-400">PIN:</span>
-                            <span className="text-gray-900 dark:text-white font-semibold">
-                              {card.pin}
-                            </span>
-                            <button
-                              onClick={() => copyText(card.pin, "mã PIN")}
-                              className="p-0.5 text-gray-400 hover:text-blue-600"
-                              title="Sao chép mã PIN"
-                            >
-                              <ClipboardDocumentIcon className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
-                        <div className="text-sm font-bold text-gray-900 dark:text-white">
-                          {card.amount.toLocaleString("vi-VN")}đ
-                        </div>
-                        <div className="text-xs text-green-600 dark:text-green-400 font-medium">
-                          Thực nhận: {card.actualAmount.toLocaleString("vi-VN")}đ (phí{" "}
-                          {card.fee ?? (card.amount > 0 ? Math.round((1 - card.actualAmount / card.amount) * 100) : 0)}%)
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-center">
-                        <div className="flex flex-col items-center gap-1">
-                          {getStatusBadge(card.status)}
-                          {card.reason && (
-                            <span
-                              className="text-[11px] text-red-500 dark:text-red-400 max-w-[160px] truncate"
-                              title={card.reason}
-                            >
-                              {card.reason}
-                            </span>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-xs text-gray-600 dark:text-gray-400 whitespace-nowrap">
-                        {new Date(card.createdAt).toLocaleString("vi-VN")}
-                      </td>
-                      <td className="px-4 py-3.5 text-center">
-                        {isPending ? (
-                          <div className="flex items-center justify-center gap-2">
-                            <button
-                              onClick={() => handleApprove(card)}
-                              disabled={isBusy}
-                              className="px-3 py-1.5 bg-green-600 hover:bg-green-700 text-white rounded-lg text-xs font-medium transition-colors disabled:opacity-50"
-                            >
-                              {isBusy ? "..." : "Duyệt"}
-                            </button>
-                            <button
-                              onClick={() => {
-                                setRejectTarget(card);
-                                setRejectReason("");
-                              }}
-                              disabled={isBusy}
-                              className="px-3 py-1.5 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-medium transition-colors disabled:opacity-50"
-                            >
-                              Từ chối
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-gray-400">Đã xử lý</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+      <div className="overflow-hidden rounded-xl border border-[#E2E8F0] bg-white">
+        {loading ? (
+          <div className="space-y-2.5 p-4">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <Skeleton key={i} className="h-12 w-full" />
+            ))}
+          </div>
+        ) : cards.length === 0 ? (
+          <EmptyState
+            icon={Ticket}
+            title="Chưa có yêu cầu nạp thẻ cào"
+            description="Các thẻ cào khách gửi lên sẽ hiển thị Seri và mã PIN tại đây để đối soát."
+            className="rounded-none border-0"
+          />
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Khách hàng</TableHead>
+                <TableHead className="text-center">Nhà mạng</TableHead>
+                <TableHead>Seri / Mã thẻ (PIN)</TableHead>
+                <TableHead className="text-right">Mệnh giá / Thực nhận</TableHead>
+                <TableHead className="text-center">Trạng thái</TableHead>
+                <TableHead>Thời gian</TableHead>
+                <TableHead className="text-right">Thao tác</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {cards.map((card) => {
+                const isPending =
+                  card.status === "pending" || card.status === "processing";
+                const isBusy = processingId === card._id;
+                const feePct =
+                  card.fee ??
+                  (card.amount > 0
+                    ? Math.round((1 - card.actualAmount / card.amount) * 100)
+                    : 0);
 
-        {/* Pagination */}
+                return (
+                  <TableRow key={card._id}>
+                    <TableCell>
+                      <p className="font-medium text-[#0F172A]">
+                        {card.userId?.fullName ||
+                          card.userId?.username ||
+                          "Người dùng"}
+                      </p>
+                      <p className="text-xs text-[#64748B]">
+                        {card.userId?.email || "—"}
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <Badge variant="outline" className="uppercase">
+                        {card.cardType}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="space-y-1 font-mono text-xs tabular-nums">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[#64748B]">Seri:</span>
+                          <span className="font-semibold text-[#0F172A]">
+                            {card.serial}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => copyText(card.serial, "số Seri")}
+                            className="rounded p-0.5 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#059669]"
+                            title="Sao chép Seri"
+                          >
+                            <Copy className="size-3" strokeWidth={1.75} />
+                          </button>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[#64748B]">PIN:</span>
+                          <span className="font-semibold text-[#0F172A]">
+                            {card.pin}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => copyText(card.pin, "mã PIN")}
+                            className="rounded p-0.5 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#059669]"
+                            title="Sao chép PIN"
+                          >
+                            <Copy className="size-3" strokeWidth={1.75} />
+                          </button>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right whitespace-nowrap">
+                      <p className="font-mono font-semibold tabular-nums text-[#0F172A]">
+                        {card.amount.toLocaleString("vi-VN")}đ
+                      </p>
+                      <p className="font-mono text-xs tabular-nums text-[#059669]">
+                        Thực nhận: {card.actualAmount.toLocaleString("vi-VN")}đ (phí{" "}
+                        {feePct}%)
+                      </p>
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <div className="inline-flex flex-col items-center gap-1">
+                        {renderStatusBadge(card.status)}
+                        {card.reason && (
+                          <span
+                            className="max-w-[160px] truncate text-[11px] text-[#DC2626]"
+                            title={card.reason}
+                          >
+                            {card.reason}
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs tabular-nums text-[#64748B] whitespace-nowrap">
+                      {new Date(card.createdAt).toLocaleString("vi-VN")}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {isPending ? (
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <Button
+                            size="xs"
+                            disabled={isBusy}
+                            onClick={() => setApproveTarget(card)}
+                          >
+                            Duyệt
+                          </Button>
+                          <Button
+                            variant="destructive"
+                            size="xs"
+                            disabled={isBusy}
+                            onClick={() => {
+                              setRejectTarget(card);
+                              setRejectReason("");
+                            }}
+                          >
+                            Từ chối
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-[#94A3B8]">Đã xử lý</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+        )}
+
         {totalPages > 1 && (
-          <div className="flex items-center justify-between p-4 border-t border-gray-200 dark:border-slate-700">
-            <button
+          <div className="flex items-center justify-between border-t border-[#E2E8F0] px-4 py-3">
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page === 1}
-              className="px-3 py-1.5 border border-gray-300 dark:border-slate-600 rounded-lg text-sm text-gray-700 dark:text-gray-200 disabled:opacity-50"
             >
               Trang trước
-            </button>
-            <span className="text-sm text-gray-600 dark:text-gray-400">
-              Trang <strong className="text-gray-900 dark:text-white">{page}</strong> / {totalPages}
+            </Button>
+            <span className="font-mono text-xs tabular-nums text-[#475569]">
+              Trang <strong className="text-[#0F172A]">{page}</strong> / {totalPages}
             </span>
-            <button
+            <Button
+              variant="outline"
+              size="sm"
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               disabled={page === totalPages}
-              className="px-3 py-1.5 border border-gray-300 dark:border-slate-600 rounded-lg text-sm text-gray-700 dark:text-gray-200 disabled:opacity-50"
             >
               Trang sau
-            </button>
+            </Button>
           </div>
         )}
       </div>
 
-      {/* Reject Reason Modal */}
-      {rejectTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            onClick={() => setRejectTarget(null)}
-          />
-          <form
-            onSubmit={handleConfirmReject}
-            className="relative bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-gray-200 dark:border-slate-700 w-full max-w-md p-6 space-y-4"
-          >
-            <h4 className="text-lg font-bold text-gray-900 dark:text-white">
-              Từ chối thẻ cào {rejectTarget.cardType.toUpperCase()}
-            </h4>
-            <p className="text-sm text-gray-600 dark:text-gray-400">
-              Seri: <span className="font-mono font-semibold">{rejectTarget.serial}</span> — Mệnh giá:{" "}
-              <strong>{rejectTarget.amount.toLocaleString("vi-VN")}đ</strong>
-            </p>
+      {/* Approve Confirm Dialog */}
+      <ConfirmDialog
+        open={!!approveTarget}
+        onOpenChange={(open) => !open && setApproveTarget(null)}
+        title="Xác nhận duyệt thẻ cào?"
+        description={
+          approveTarget ? (
+            <>
+              Duyệt thẻ <strong>{approveTarget.cardType.toUpperCase()}</strong> mệnh giá{" "}
+              <strong className="font-mono tabular-nums">
+                {approveTarget.amount.toLocaleString("vi-VN")}đ
+              </strong>
+              . Hệ thống sẽ cộng ngay{" "}
+              <strong className="font-mono tabular-nums text-[#059669]">
+                {approveTarget.actualAmount.toLocaleString("vi-VN")}đ
+              </strong>{" "}
+              vào ví của{" "}
+              <strong>
+                {approveTarget.userId?.fullName ||
+                  approveTarget.userId?.email ||
+                  "khách hàng"}
+              </strong>
+              .
+            </>
+          ) : undefined
+        }
+        confirmText="Duyệt & Cộng ví"
+        loading={!!processingId}
+        onConfirm={handleConfirmApprove}
+      />
+
+      {/* Reject Reason Dialog */}
+      <Dialog
+        open={!!rejectTarget}
+        onOpenChange={(open) => !open && setRejectTarget(null)}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Từ chối thẻ cào {rejectTarget?.cardType.toUpperCase()}
+            </DialogTitle>
+            <DialogDescription>
+              Seri:{" "}
+              <span className="font-mono font-semibold text-[#0F172A]">
+                {rejectTarget?.serial}
+              </span>{" "}
+              — Mệnh giá:{" "}
+              <span className="font-mono font-semibold tabular-nums text-[#0F172A]">
+                {rejectTarget?.amount.toLocaleString("vi-VN")}đ
+              </span>
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleConfirmReject} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1.5">
+              <label className="mb-1.5 block text-xs font-medium text-[#475569]">
                 Lý do từ chối (hiển thị cho khách hàng)
               </label>
               <textarea
@@ -471,28 +488,29 @@ export function CardDepositsPage() {
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 placeholder="VD: Thẻ sai mệnh giá / Thẻ đã được sử dụng / Sai mã PIN..."
-                className="w-full px-3.5 py-2.5 border border-gray-300 dark:border-slate-600 rounded-lg bg-white dark:bg-slate-800 text-gray-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-red-500 resize-none"
+                className="w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm text-[#0F172A] outline-none focus:border-[#DC2626]"
               />
             </div>
-            <div className="flex gap-3 pt-2">
-              <button
+
+            <DialogFooter>
+              <Button
                 type="button"
+                variant="outline"
                 onClick={() => setRejectTarget(null)}
-                className="flex-1 px-4 py-2 bg-gray-200 dark:bg-slate-700 text-gray-700 dark:text-gray-200 rounded-lg text-sm font-medium"
               >
                 Hủy
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                disabled={processingId === rejectTarget._id}
-                className="flex-1 px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-medium disabled:opacity-50"
+                variant="destructive"
+                loading={!!processingId}
               >
-                {processingId === rejectTarget._id ? "Đang xử lý..." : "Xác nhận từ chối"}
-              </button>
-            </div>
+                Xác nhận từ chối
+              </Button>
+            </DialogFooter>
           </form>
-        </div>
-      )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
