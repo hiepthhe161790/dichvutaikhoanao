@@ -14,9 +14,7 @@ export default function AuthLayout({
 }) {
   return (
     <GuestGuard>
-      <div className="bg-gray-50 dark:bg-slate-950">
-        {children}
-      </div>
+      <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">{children}</div>
     </GuestGuard>
   );
 }

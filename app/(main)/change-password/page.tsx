@@ -3,16 +3,19 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  KeyIcon,
-  EyeIcon,
-  EyeSlashIcon,
-  ArrowLeftIcon,
-  CheckCircleIcon,
-  ExclamationTriangleIcon,
-} from "@heroicons/react/24/outline";
+  KeyRound,
+  Eye,
+  EyeOff,
+  ArrowLeft,
+  CheckCircle2,
+  AlertCircle,
+} from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
 import { ProtectedRoute } from "@/lib/components/ProtectedRoute";
+import { Button } from "@/app/components/ui/button";
+import { Input } from "@/app/components/ui/input";
+import { Label } from "@/app/components/ui/label";
 
 interface ChangePasswordForm {
   currentPassword: string;
@@ -47,7 +50,9 @@ export default function ChangePasswordPage() {
     } else if (formData.newPassword.length < 8) {
       newErrors.newPassword = "Mật khẩu phải có ít nhất 8 ký tự";
     } else if (!/(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/.test(formData.newPassword)) {
-      newErrors.newPassword = "Mật khẩu phải chứa chữ hoa, chữ thường và số";
+      newErrors.newPassword = "Mật khẩu phải chứa chữ hoa, chữ thường và chữ số";
+    } else if (formData.currentPassword === formData.newPassword) {
+      newErrors.newPassword = "Mật khẩu mới phải khác mật khẩu hiện tại";
     }
 
     if (!formData.confirmPassword) {
@@ -56,35 +61,26 @@ export default function ChangePasswordPage() {
       newErrors.confirmPassword = "Mật khẩu xác nhận không khớp";
     }
 
-    if (formData.currentPassword === formData.newPassword) {
-      newErrors.newPassword = "Mật khẩu mới phải khác mật khẩu hiện tại";
-    }
-
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
   const handleInputChange = (field: keyof ChangePasswordForm, value: string) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
-    // Clear error when user starts typing
+    setFormData((prev) => ({ ...prev, [field]: value }));
     if (errors[field]) {
-      setErrors(prev => ({ ...prev, [field]: undefined }));
+      setErrors((prev) => ({ ...prev, [field]: undefined }));
     }
   };
 
   const togglePasswordVisibility = (field: keyof typeof showPasswords) => {
-    setShowPasswords(prev => ({ ...prev, [field]: !prev[field] }));
+    setShowPasswords((prev) => ({ ...prev, [field]: !prev[field] }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (!validateForm()) {
-      return;
-    }
+    if (!validateForm()) return;
 
     setIsLoading(true);
-
     try {
       const response = await fetch("/api/auth/change-password", {
         method: "POST",
@@ -101,294 +97,193 @@ export default function ChangePasswordPage() {
       const data = await response.json();
 
       if (response.ok && data.success) {
-        toast.success("Đổi mật khẩu thành công!", {
-          description: "Mật khẩu của bạn đã được cập nhật.",
+        toast.success("Đổi mật khẩu thành công", {
+          description: "Mật khẩu đăng nhập của bạn đã được cập nhật.",
         });
 
-        // Reset form
         setFormData({
           currentPassword: "",
           newPassword: "",
           confirmPassword: "",
         });
 
-        // Redirect to profile after 2 seconds
         setTimeout(() => {
           router.push("/profile");
-        }, 2000);
+        }, 1200);
       } else {
-        toast.error("Đổi mật khẩu thất bại", {
-          description: data.error || "Có lỗi xảy ra, vui lòng thử lại.",
-        });
+        toast.error(data.error || "Đổi mật khẩu thất bại");
       }
     } catch (error) {
       console.error("Change password error:", error);
-      toast.error("Lỗi kết nối", {
-        description: "Không thể kết nối đến máy chủ, vui lòng thử lại.",
-      });
+      toast.error("Không thể kết nối đến máy chủ, vui lòng thử lại");
     } finally {
       setIsLoading(false);
     }
   };
 
-  const getPasswordStrength = (password: string): { level: number; label: string; color: string } => {
-    if (password.length === 0) return { level: 0, label: "", color: "" };
-    if (password.length < 8) return { level: 1, label: "Yếu", color: "bg-red-500" };
-    if (!/(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/.test(password)) return { level: 2, label: "Trung bình", color: "bg-yellow-500" };
-    if (password.length >= 12 && /(?=.*[!@#$%^&*])/.test(password)) return { level: 4, label: "Rất mạnh", color: "bg-green-500" };
-    return { level: 3, label: "Mạnh", color: "bg-blue-500" };
-  };
-
-  const passwordStrength = getPasswordStrength(formData.newPassword);
+  const rules = [
+    { label: "Tối thiểu 8 ký tự", valid: formData.newPassword.length >= 8 },
+    { label: "Có chữ thường (a–z)", valid: /(?=.*[a-z])/.test(formData.newPassword) },
+    { label: "Có chữ in hoa (A–Z)", valid: /(?=.*[A-Z])/.test(formData.newPassword) },
+    { label: "Có chữ số (0–9)", valid: /(?=.*\d)/.test(formData.newPassword) },
+  ];
 
   return (
     <ProtectedRoute>
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-slate-950 dark:to-slate-900">
-        {/* Header */}
-        <div className="bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm border-b border-gray-200/50 dark:border-slate-700/50">
-          <div className="max-w-4xl mx-auto px-4 py-6">
-            <div className="flex items-center gap-4">
-              <Link
-                href="/profile"
-                className="p-2 hover:bg-gray-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
-              >
-                <ArrowLeftIcon className="w-5 h-5 text-gray-600 dark:text-gray-400" />
-              </Link>
-              <div>
-                <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-                  Thay đổi mật khẩu
-                </h1>
-                <p className="text-gray-600 dark:text-gray-400">
-                  Cập nhật mật khẩu để bảo mật tài khoản của bạn
-                </p>
-              </div>
-            </div>
-          </div>
+      <div className="mx-auto max-w-xl px-4 py-6 sm:px-6 lg:px-8 space-y-5">
+        <div>
+          <Link
+            href="/profile"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#475569] hover:text-[#0F172A] transition-colors"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.75} />
+            Quay lại hồ sơ cá nhân
+          </Link>
         </div>
 
-        {/* Main Content */}
-        <div className="max-w-2xl mx-auto px-4 py-8">
-          <div className="bg-white/70 dark:bg-slate-900/70 backdrop-blur-sm rounded-2xl shadow-xl border border-gray-200/50 dark:border-slate-700/50 p-5 sm:p-8">
-            <div className="flex items-center gap-3 mb-8">
-              <div className="p-3 bg-blue-100 dark:bg-blue-900/20 rounded-xl">
-                <KeyIcon className="w-6 h-6 text-blue-600 dark:text-blue-400" />
-              </div>
-              <div>
-                <h2 className="text-xl font-bold text-gray-900 dark:text-white">
-                  Đổi mật khẩu
-                </h2>
-                <p className="text-gray-600 dark:text-gray-400">
-                  Nhập thông tin để thay đổi mật khẩu
-                </p>
-              </div>
+        <div className="rounded-xl border border-[#E2E8F0] bg-white p-6 sm:p-7 space-y-5">
+          <div className="flex items-center gap-3 border-b border-[#E2E8F0] pb-4">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]">
+              <KeyRound className="h-5 w-5" strokeWidth={1.75} />
             </div>
+            <div>
+              <h1 className="text-base font-bold text-[#0F172A]">Thay đổi mật khẩu đăng nhập</h1>
+              <p className="text-xs text-[#475569]">
+                Sử dụng mật khẩu riêng biệt để bảo vệ an toàn số dư ví của bạn.
+              </p>
+            </div>
+          </div>
 
-            <form onSubmit={handleSubmit} className="space-y-6">
-              {/* Current Password */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Mật khẩu hiện tại
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPasswords.current ? "text" : "password"}
-                    value={formData.currentPassword}
-                    onChange={(e) => handleInputChange("currentPassword", e.target.value)}
-                    className={`w-full px-4 py-3 pr-12 border-2 rounded-xl bg-white dark:bg-slate-800 text-gray-900 dark:text-white focus:ring-4 focus:ring-blue-500/20 outline-none transition-all ${
-                      errors.currentPassword
-                        ? "border-red-300 dark:border-red-600 focus:border-red-500"
-                        : "border-gray-200 dark:border-slate-600 focus:border-blue-500"
-                    }`}
-                    placeholder="Vui lòng nhập mật khẩu hiện tại"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => togglePasswordVisibility("current")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 hover:bg-gray-100 dark:hover:bg-slate-700 rounded-lg transition-colors"
-                  >
-                    {showPasswords.current ? (
-                      <EyeSlashIcon className="w-5 h-5 text-gray-400" />
-                    ) : (
-                      <EyeIcon className="w-5 h-5 text-gray-400" />
-                    )}
-                  </button>
-                </div>
-                {errors.currentPassword && (
-                  <p className="mt-1 text-sm text-red-600 dark:text-red-400 flex items-center gap-1">
-                    <ExclamationTriangleIcon className="w-4 h-4" />
-                    {errors.currentPassword}
-                  </p>
-                )}
-              </div>
-
-              {/* New Password */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Mật khẩu mới
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPasswords.new ? "text" : "password"}
-                    value={formData.newPassword}
-                    onChange={(e) => handleInputChange("newPassword", e.target.value)}
-                    className={`w-full px-4 py-3 pr-12 border-2 rounded-xl bg-white dark:bg-slate-800 text-gray-900 dark:text-white focus:ring-4 focus:ring-blue-500/20 outline-none transition-all ${
-                      errors.newPassword
-                        ? "border-red-300 dark:border-red-600 focus:border-red-500"
-                        : "border-gray-200 dark:border-slate-600 focus:border-blue-500"
-                    }`}
-                    placeholder="Vui lòng nhập mật khẩu mới"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => togglePasswordVisibility("new")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 hover:bg-gray-100 dark:hover:bg-slate-700 rounded-lg transition-colors"
-                  >
-                    {showPasswords.new ? (
-                      <EyeSlashIcon className="w-5 h-5 text-gray-400" />
-                    ) : (
-                      <EyeIcon className="w-5 h-5 text-gray-400" />
-                    )}
-                  </button>
-                </div>
-
-                {/* Password Strength Indicator */}
-                {formData.newPassword && (
-                  <div className="mt-2">
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="text-xs text-gray-600 dark:text-gray-400">Độ mạnh:</span>
-                      <span className={`text-xs font-medium ${
-                        passwordStrength.level === 1 ? "text-red-600" :
-                        passwordStrength.level === 2 ? "text-yellow-600" :
-                        passwordStrength.level === 3 ? "text-blue-600" : "text-green-600"
-                      }`}>
-                        {passwordStrength.label}
-                      </span>
-                    </div>
-                    <div className="flex gap-1">
-                      {[1, 2, 3, 4].map((level) => (
-                        <div
-                          key={level}
-                          className={`h-1 flex-1 rounded-full ${
-                            level <= passwordStrength.level
-                              ? passwordStrength.color
-                              : "bg-gray-200 dark:bg-slate-600"
-                          }`}
-                        />
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {errors.newPassword && (
-                  <p className="mt-1 text-sm text-red-600 dark:text-red-400 flex items-center gap-1">
-                    <ExclamationTriangleIcon className="w-4 h-4" />
-                    {errors.newPassword}
-                  </p>
-                )}
-              </div>
-
-              {/* Confirm Password */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Nhập lại mật khẩu mới
-                </label>
-                <div className="relative">
-                  <input
-                    type={showPasswords.confirm ? "text" : "password"}
-                    value={formData.confirmPassword}
-                    onChange={(e) => handleInputChange("confirmPassword", e.target.value)}
-                    className={`w-full px-4 py-3 pr-12 border-2 rounded-xl bg-white dark:bg-slate-800 text-gray-900 dark:text-white focus:ring-4 focus:ring-blue-500/20 outline-none transition-all ${
-                      errors.confirmPassword
-                        ? "border-red-300 dark:border-red-600 focus:border-red-500"
-                        : "border-gray-200 dark:border-slate-600 focus:border-blue-500"
-                    }`}
-                    placeholder="Vui lòng nhập lại mật khẩu mới"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => togglePasswordVisibility("confirm")}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 hover:bg-gray-100 dark:hover:bg-slate-700 rounded-lg transition-colors"
-                  >
-                    {showPasswords.confirm ? (
-                      <EyeSlashIcon className="w-5 h-5 text-gray-400" />
-                    ) : (
-                      <EyeIcon className="w-5 h-5 text-gray-400" />
-                    )}
-                  </button>
-                </div>
-                {errors.confirmPassword && (
-                  <p className="mt-1 text-sm text-red-600 dark:text-red-400 flex items-center gap-1">
-                    <ExclamationTriangleIcon className="w-4 h-4" />
-                    {errors.confirmPassword}
-                  </p>
-                )}
-              </div>
-
-              {/* Password Requirements */}
-              <div className="bg-blue-50 dark:bg-blue-900/20 rounded-xl p-4 border border-blue-200 dark:border-blue-800">
-                <h4 className="text-sm font-medium text-blue-800 dark:text-blue-300 mb-2">
-                  Yêu cầu mật khẩu:
-                </h4>
-                <ul className="text-xs text-blue-700 dark:text-blue-400 space-y-1">
-                  <li className="flex items-center gap-2">
-                    <CheckCircleIcon className={`w-3 h-3 ${formData.newPassword.length >= 8 ? 'text-green-500' : 'text-gray-400'}`} />
-                    Ít nhất 8 ký tự
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircleIcon className={`w-3 h-3 ${/(?=.*[a-z])/.test(formData.newPassword) ? 'text-green-500' : 'text-gray-400'}`} />
-                    Chứa chữ thường (a-z)
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircleIcon className={`w-3 h-3 ${/(?=.*[A-Z])/.test(formData.newPassword) ? 'text-green-500' : 'text-gray-400'}`} />
-                    Chứa chữ hoa (A-Z)
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <CheckCircleIcon className={`w-3 h-3 ${/(?=.*\d)/.test(formData.newPassword) ? 'text-green-500' : 'text-gray-400'}`} />
-                    Chứa số (0-9)
-                  </li>
-                </ul>
-              </div>
-
-              {/* Submit Button */}
-              <div className="pt-4">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {/* Current Password */}
+            <div className="space-y-1.5">
+              <Label htmlFor="currentPassword" className="text-xs font-semibold text-[#0F172A]">
+                Mật khẩu hiện tại <span className="text-red-600">*</span>
+              </Label>
+              <div className="relative">
+                <Input
+                  id="currentPassword"
+                  type={showPasswords.current ? "text" : "password"}
+                  value={formData.currentPassword}
+                  onChange={(e) => handleInputChange("currentPassword", e.target.value)}
+                  placeholder="Nhập mật khẩu đang dùng"
+                  className="pr-10"
+                />
                 <button
-                  type="submit"
-                  disabled={isLoading}
-                  className="w-full px-6 py-4 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 disabled:from-gray-400 disabled:to-gray-500 text-white font-semibold rounded-xl transition-all duration-200 shadow-lg hover:shadow-xl disabled:cursor-not-allowed disabled:opacity-50"
+                  type="button"
+                  onClick={() => togglePasswordVisibility("current")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#475569] hover:text-[#0F172A]"
                 >
-                  {isLoading ? (
-                    <div className="flex items-center justify-center gap-2">
-                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                      Đang xử lý...
-                    </div>
+                  {showPasswords.current ? (
+                    <EyeOff className="h-4 w-4" strokeWidth={1.75} />
                   ) : (
-                    <div className="flex items-center justify-center gap-2">
-                      <KeyIcon className="w-5 h-5" />
-                      Thay đổi mật khẩu
-                    </div>
+                    <Eye className="h-4 w-4" strokeWidth={1.75} />
                   )}
                 </button>
               </div>
-            </form>
+              {errors.currentPassword && (
+                <p className="flex items-center gap-1 text-xs text-red-600">
+                  <AlertCircle className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  {errors.currentPassword}
+                </p>
+              )}
+            </div>
 
-            {/* Security Tips */}
-            <div className="mt-8 p-4 bg-yellow-50 dark:bg-yellow-900/20 rounded-xl border border-yellow-200 dark:border-yellow-800">
-              <div className="flex items-start gap-3">
-                <ExclamationTriangleIcon className="w-5 h-5 text-yellow-600 dark:text-yellow-400 mt-0.5" />
-                <div>
-                  <h4 className="text-sm font-medium text-yellow-800 dark:text-yellow-300 mb-1">
-                    Lưu ý bảo mật
-                  </h4>
-                  <ul className="text-xs text-yellow-700 dark:text-yellow-400 space-y-1">
-                    <li>• Không chia sẻ mật khẩu với người khác</li>
-                    <li>• Sử dụng mật khẩu mạnh và duy nhất</li>
-                    <li>• Thay đổi mật khẩu định kỳ</li>
-                    <li>• Đăng xuất tài khoản sau khi sử dụng</li>
-                  </ul>
-                </div>
+            {/* New Password */}
+            <div className="space-y-1.5">
+              <Label htmlFor="newPassword" className="text-xs font-semibold text-[#0F172A]">
+                Mật khẩu mới <span className="text-red-600">*</span>
+              </Label>
+              <div className="relative">
+                <Input
+                  id="newPassword"
+                  type={showPasswords.new ? "text" : "password"}
+                  value={formData.newPassword}
+                  onChange={(e) => handleInputChange("newPassword", e.target.value)}
+                  placeholder="Nhập mật khẩu mới"
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => togglePasswordVisibility("new")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#475569] hover:text-[#0F172A]"
+                >
+                  {showPasswords.new ? (
+                    <EyeOff className="h-4 w-4" strokeWidth={1.75} />
+                  ) : (
+                    <Eye className="h-4 w-4" strokeWidth={1.75} />
+                  )}
+                </button>
+              </div>
+              {errors.newPassword && (
+                <p className="flex items-center gap-1 text-xs text-red-600">
+                  <AlertCircle className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  {errors.newPassword}
+                </p>
+              )}
+            </div>
+
+            {/* Confirm Password */}
+            <div className="space-y-1.5">
+              <Label htmlFor="confirmPassword" className="text-xs font-semibold text-[#0F172A]">
+                Xác nhận mật khẩu mới <span className="text-red-600">*</span>
+              </Label>
+              <div className="relative">
+                <Input
+                  id="confirmPassword"
+                  type={showPasswords.confirm ? "text" : "password"}
+                  value={formData.confirmPassword}
+                  onChange={(e) => handleInputChange("confirmPassword", e.target.value)}
+                  placeholder="Nhập lại mật khẩu mới"
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => togglePasswordVisibility("confirm")}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[#475569] hover:text-[#0F172A]"
+                >
+                  {showPasswords.confirm ? (
+                    <EyeOff className="h-4 w-4" strokeWidth={1.75} />
+                  ) : (
+                    <Eye className="h-4 w-4" strokeWidth={1.75} />
+                  )}
+                </button>
+              </div>
+              {errors.confirmPassword && (
+                <p className="flex items-center gap-1 text-xs text-red-600">
+                  <AlertCircle className="h-3.5 w-3.5" strokeWidth={1.75} />
+                  {errors.confirmPassword}
+                </p>
+              )}
+            </div>
+
+            {/* Password Checklist */}
+            <div className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 space-y-2">
+              <p className="text-xs font-semibold text-[#0F172A]">Tiêu chuẩn mật khẩu bảo mật:</p>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 text-xs">
+                {rules.map((r) => (
+                  <div
+                    key={r.label}
+                    className={`flex items-center gap-1.5 ${
+                      r.valid ? "text-[#059669] font-medium" : "text-[#475569]"
+                    }`}
+                  >
+                    <CheckCircle2
+                      className={`h-3.5 w-3.5 shrink-0 ${
+                        r.valid ? "text-[#059669]" : "text-[#CBD5E1]"
+                      }`}
+                      strokeWidth={1.75}
+                    />
+                    {r.label}
+                  </div>
+                ))}
               </div>
             </div>
-          </div>
+
+            <Button type="submit" loading={isLoading} disabled={isLoading} className="w-full" size="lg">
+              Cập nhật mật khẩu
+            </Button>
+          </form>
         </div>
       </div>
     </ProtectedRoute>
